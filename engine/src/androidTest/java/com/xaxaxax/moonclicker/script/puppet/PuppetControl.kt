@@ -18,9 +18,14 @@ internal object PuppetControl {
     @Volatile
     var text: String? = null
 
+    /** 啟動前設成 true，puppet 在左上方疊一個單行輸入框；內容與送出記在 [PuppetState.fieldText]、[PuppetState.submits]。 */
+    @Volatile
+    var field: Boolean = false
+
     fun reset() {
         markerVisible = true
         glyphVisible = true
         text = null
+        field = false
     }
 }

@@ -12,6 +12,10 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.FrameLayout
+import androidx.core.widget.doAfterTextChanged
 
 /**
  * 被腳本操作的那個 app：把 [PuppetMarker] 與 [PuppetGlyph] 畫在已知位置，並把收到的每一個
@@ -25,6 +29,9 @@ class PuppetActivity : Activity() {
     companion object {
         /** 內容 view 的 contentDescription，view tree 測試用它找 puppet；emoji 驗 UTF-8 一路完整。 */
         const val DESCRIPTION = "MoonClicker puppet 🎯"
+
+        /** [PuppetControl.field] 輸入框的 contentDescription。 */
+        const val FIELD_DESCRIPTION = "MoonClicker field"
 
         @Volatile
         private var instance: PuppetActivity? = null
@@ -100,7 +107,26 @@ class PuppetActivity : Activity() {
         setTurnScreenOn(true)
         setShowWhenLocked(true)
         markerView = MarkerView(this).apply { contentDescription = DESCRIPTION }
-        setContentView(markerView)
+        if (PuppetControl.field) {
+            setContentView(FrameLayout(this).apply {
+                addView(markerView)
+                addView(field(), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+            })
+        } else {
+            setContentView(markerView)
+        }
+    }
+
+    private fun field() = EditText(this).apply {
+        contentDescription = FIELD_DESCRIPTION
+        isSingleLine = true
+        imeOptions = EditorInfo.IME_ACTION_DONE
+        setTextColor(Color.WHITE)
+        doAfterTextChanged { text -> PuppetRecorder.update { it.copy(fieldText = text.toString()) } }
+        setOnEditorActionListener { _, _, _ ->
+            PuppetRecorder.update { it.copy(submits = it.submits + 1) }
+            true
+        }
     }
 
     override fun onResume() {

@@ -120,6 +120,7 @@ class MoonClickerService @JvmOverloads constructor(
                 "Landroid/os/IPowerManager",             // DisplayGroupWakeLocks
                 "Landroid/os/ServiceManager",            // PlatformHandles
                 "Landroid/view/MotionEvent",             // InputInjector
+                "Landroid/view/accessibility/AccessibilityNodeInfo", // ViewTreeQuery
                 "Landroid/view/IWindowManager",          // DisplayControl
             )
         }
@@ -191,6 +192,9 @@ class MoonClickerService @JvmOverloads constructor(
         appMuting.setMuted(packageName, muted)
 
     override fun getViewTree(displayId: Int): String = viewTreeQuery.dump(displayId)
+
+    override fun performUiAction(displayId: Int, ref: String?, action: Int, text: String?): Boolean =
+        viewTreeQuery.perform(displayId, ref, action, text)
 
     override fun multiTouchSwipe(pointerId: Int, displayId: Int, points: IntArray, duration: Long, keep: Boolean) =
         inputInjector.multiTouchSwipe(pointerId, displayId, points, duration, keep)
