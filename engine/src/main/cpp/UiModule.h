@@ -2,20 +2,24 @@
 #define MOONCLICKER_UI_MODULE_H
 
 /**
- * `ui` 模組的 Lua 原始碼（#199）。取樹在 native（ScriptHost.viewTree），選擇器與等待在 Lua：
+ * `ui` 模組的 Lua 原始碼（#199）。取樹與節點動作在 native（ScriptHost.viewTree、uiAction），選擇器、
+ * 等待與動作目標的解析在 Lua：
  * 樹已經是 Lua table，在這裡比對比在 C++ 走 table 簡單。
  *
- * registerApi 以 (tree_json, now_ms, decode, sleep) 呼叫這段程式並把回傳值設成全域 `ui`。
+ * registerApi 以 (tree_json, ui_action, now_ms, decode, sleep) 呼叫這段程式並把回傳值設成全域 `ui`。
  * 用到的標準函式在載入時就存成 local：之後腳本改掉全域也不影響。
  */
 constexpr const char *kUiModuleSource = R"lua(
-local tree_json, now_ms, decode, sleep = ...
+local tree_json, ui_action, now_ms, decode, sleep = ...
 local error, ipairs, pairs, pcall, type, tostring = error, ipairs, pairs, pcall, type, tostring
 local tointeger, min = math.tointeger, math.min
 local find, sub, gsub = string.find, string.sub, string.gsub
 
 local DEFAULT_TIMEOUT_MS = 10000
 local DEFAULT_STEP_MS = 200
+
+-- IMoonClickerService.UI_ACTION_*
+local ACTION_SET_TEXT, ACTION_FOCUS, ACTION_SUBMIT = 1, 2, 3
 
 local STRING_FIELDS = {
     text = true, text_contains = true, desc = true, desc_contains = true,
@@ -37,10 +41,14 @@ local function normalize(node, package)
     for _, child in ipairs(node.children) do normalize(child, package) end
 end
 
+local function strip_position(message)
+    return (gsub(tostring(message), "^ui:%d+: ", ""))
+end
+
 -- 失敗時回傳 nil 與不帶位置的訊息，由公開函式以 error(message, 2) 指到腳本的呼叫處。
 local function dump(fn)
     local ok, json = pcall(tree_json, fn)
-    if not ok then return nil, (gsub(tostring(json), "^ui:%d+: ", "")) end
+    if not ok then return nil, strip_position(json) end
     local windows = decode(json)
     for _, window in ipairs(windows) do
         if window.root then normalize(window.root, window.package) end
@@ -168,6 +176,46 @@ function ui.wait(selector, timeout_ms, step_ms)
         local pause = min(started + step_ms - now_ms(), remaining)
         if pause > 0 then sleep(pause) end
     end
+end
+
+-- target 為 nil 時對輸入焦點；帶 ref 的表是 ui.find 或 ui.dump 的節點；其他當選擇器，取一次樹找第一個。
+-- 回傳 found、ref（nil 表示輸入焦點）；失敗時回傳 nil 與訊息。
+local function resolve(target, fn)
+    if target == nil then return true, nil end
+    if type(target) == "table" and target.ref ~= nil then
+        if type(target.ref) ~= "string" then return nil, fn .. ": node ref must be a string" end
+        return true, target.ref
+    end
+    local compiled, err = compile(target, fn)
+    if not compiled then return nil, err end
+    local windows
+    windows, err = dump(fn)
+    if not windows then return nil, err end
+    local node = search(windows, compiled, false)
+    if not node then return false end
+    return true, node.ref
+end
+
+local function act(fn, target, action, text)
+    local found, ref = resolve(target, fn)
+    if found == nil then error(ref, 3) end
+    if not found then return false end
+    local ok, result = pcall(ui_action, fn, ref, action, text)
+    if not ok then error(strip_position(result), 3) end
+    return result
+end
+
+function ui.set_text(target, text)
+    if type(text) ~= "string" then error("ui.set_text: text must be a string", 2) end
+    return act("ui.set_text", target, ACTION_SET_TEXT, text)
+end
+
+function ui.focus(target)
+    return act("ui.focus", target, ACTION_FOCUS)
+end
+
+function ui.submit(target)
+    return act("ui.submit", target, ACTION_SUBMIT)
 end
 
 return ui

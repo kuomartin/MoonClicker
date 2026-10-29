@@ -45,6 +45,8 @@ internal class RecordingMoonClickerService(
 
     data class Mute(val packageName: String, val muted: Boolean) : Call
 
+    data class UiAction(val displayId: Int, val ref: String?, val action: Int, val text: String?) : Call
+
     data class SinkAttach(val displayId: Int, val token: IBinder) : Call
 
     data class SinkDetach(val token: IBinder) : Call
@@ -64,6 +66,7 @@ internal class RecordingMoonClickerService(
     val swipes: List<Swipe> get() = calls.filterIsInstance<Swipe>()
     val launches: List<Launch> get() = calls.filterIsInstance<Launch>()
     val mutes: List<Mute> get() = calls.filterIsInstance<Mute>()
+    val uiActions: List<UiAction> get() = calls.filterIsInstance<UiAction>()
 
     val keys: List<Key> get() = calls.filterIsInstance<Key>()
 
@@ -131,6 +134,15 @@ internal class RecordingMoonClickerService(
         viewTreeDisplays += displayId
         failIfAsked()
         return viewTree
+    }
+
+    /** `ui.set_text`、`ui.focus`、`ui.submit` 的回傳值；false 模擬節點已消失或 app 拒絕。 */
+    var uiActionResult: Boolean = true
+
+    override fun performUiAction(displayId: Int, ref: String?, action: Int, text: String?): Boolean {
+        calls += UiAction(displayId, ref, action, text)
+        failIfAsked()
+        return uiActionResult
     }
 
     override fun getDisplaySurfaceSize(displayId: Int): IntArray = size

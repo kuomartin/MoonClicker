@@ -98,6 +98,11 @@ internal class ScriptHost(
     @Keep
     fun viewTree(): ByteArray = service.getViewTree(displayId).toByteArray()
 
+    /** [text] 是 UTF-8 位元組，理由同 [viewTree]。[ref] 為 null 時對有輸入焦點的節點。 */
+    @Keep
+    fun uiAction(ref: String?, action: Int, text: ByteArray?): Boolean =
+        service.performUiAction(displayId, ref, action, text?.decodeToString())
+
     @Keep
     fun notify(title: String, text: String) = onNotify(title, text)
 

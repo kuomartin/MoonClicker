@@ -227,7 +227,7 @@ end)
 | `input.move(id, x, y)` | 移動觸控點 `id` 至新座標 |
 | `input.up(id)` | 釋放觸控點 `id` |
 | `input.key(keycode)` | 注入 Android 系統 KeyCode，回傳是否成功注入 |
-| `input.text(text)` | 對目標顯示器上目前有焦點的輸入框輸入文字，回傳是否成功注入；呼叫前要先點選輸入框。只支援可印 ASCII、`\n`（Enter）與 `\t`（Tab），含其他字元（例如中文）時拋錯，一個字都不輸入；注入途中失敗時前面的字已經送出。`\n` 在單行搜尋框是送出，在多行輸入框是換行，依 app 而定。送出的是按鍵，使用者的輸入法若會組字（例如注音），打出來會變成中文：在 `script.json` 設 `display.keyboard = false` |
+| `input.text(text)` | 對目標顯示器上目前有焦點的輸入框輸入文字，回傳是否成功注入；呼叫前要先點選輸入框。只支援可印 ASCII、`\n`（Enter）與 `\t`（Tab），含其他字元（例如中文）時拋錯，一個字都不輸入，非 ASCII 文字改用 `ui.set_text`；注入途中失敗時前面的字已經送出。`\n` 在單行搜尋框是送出，在多行輸入框是換行，依 app 而定。送出的是按鍵，使用者的輸入法若會組字（例如注音），打出來會變成中文：在 `script.json` 設 `display.keyboard = false` |
 | `input.back()` | 注入返回鍵（`AKEYCODE_BACK`），回傳是否成功注入 |
 | `input.home()` | 注入 Home 鍵（`AKEYCODE_HOME`），回傳是否成功注入 |
 | `input.recents()` | 注入多工任務鍵（`AKEYCODE_APP_SWITCH`），回傳是否成功注入 |
@@ -272,7 +272,7 @@ app.launch("com.example.game")
 
 ## `ui` 畫面元件樹
 
-讀目標顯示器上的視窗與元件（文字、resource id、外框），不用模板或 OCR 就能找到按鈕。需要 Android 11（API 30）以上，較舊的版本呼叫時拋錯。
+讀目標顯示器上的視窗與元件（文字、resource id、外框），不用模板或 OCR 就能找到按鈕，也能直接對元件輸入文字、取得焦點、送出。需要 Android 11（API 30）以上，較舊的版本呼叫時拋錯。
 
 * 只看得到以 Android view（或有提供 semantics 的 Compose）建成的畫面；遊戲等自己繪製的畫面只有一個空的根節點，仍要用 `vision`。
 * `RecyclerView` 等清單只有畫面上的項目，畫面外的要先捲動。
@@ -287,6 +287,7 @@ app.launch("com.example.game")
     text = "確定",                  -- 沒有就是 nil，下同
     id = "com.example:id/ok",       -- resource id
     desc = "確定",                  -- contentDescription
+    ref = "12:4294967296",          -- 節點參照，給 ui.set_text 等函式找回這個節點；內容不要自己解讀
     package = "com.example",        -- 所在視窗的套件名稱
     x = 100, y = 200, w = 80, h = 40,
     cx = 140, cy = 220,             -- 中心點邏輯座標（直接用於 input.tap）
@@ -327,10 +328,32 @@ app.launch("com.example.game")
 * **`ui.wait(selector [, timeout_ms [, step_ms]])` -> `UiNode?`**
   每 `step_ms`（預設 `200`）取一次樹，直到找到或逾時（預設 `10000` ms），逾時回傳 `nil`。逾時前一定會再找最後一次。
 
+### 元件動作
+
+以下函式的 `target` 可以是 `ui.find`、`ui.wait`、`ui.dump` 回傳的節點；選擇器或字串簡寫（取一次樹，找第一個符合的節點）；`nil` 表示目標顯示器上目前有輸入焦點的元件。
+
+透過無障礙動作直接作用在元件上，不注入按鍵、不經過輸入法。只對以 Android view 或有 semantics 的 Compose 建成的元件有效，遊戲等自己繪製的輸入框不支援。
+
+找不到節點、節點所在的視窗已關閉、元件不支援這個動作或 app 拒絕時回傳 `false`。參數型別錯誤、UiAutomation 被佔用、服務斷線時拋錯。
+
+* **`ui.set_text(target, text)` -> `boolean`**
+  以 `text` 取代元件的整段內容，支援任何 Unicode（中文、emoji）。空字串清空內容。不是在游標處插入，也不會送出按鍵，所以 app 監聽按鍵的邏輯不會被觸發。
+
+* **`ui.focus(target)` -> `boolean`**
+  讓元件取得輸入焦點，不用點擊。之後可以用 `nil` 當 `target` 操作它。
+
+* **`ui.submit(target)` -> `boolean`**
+  觸發輸入框的送出動作（鍵盤上的「搜尋」「完成」等），等同使用者按下輸入法的 Enter，效果不像 `input.text("\n")` 那樣依 app 而定。
+
 ```lua
 app.launch("com.example.app")
 local ok = ui.wait({ id = "ok", enabled = true })
 if ok then input.tap(ok.cx, ok.cy) end
+
+local search = ui.wait({ id = "search_edit_text" })
+ui.focus(search)
+ui.set_text(nil, "月光 🌙")
+ui.submit()
 ```
 
 ---

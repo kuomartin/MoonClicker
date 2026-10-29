@@ -6,13 +6,16 @@ import android.app.UiAutomationConnection
 import android.app.UiAutomationHidden
 import android.graphics.Rect
 import android.os.Binder
+import android.os.Bundle
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfoHidden
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.annotation.RequiresApi
+import com.xaxaxax.moonclicker.IMoonClickerService
 import dev.rikka.tools.refine.Refine
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,14 +45,50 @@ internal class ViewTreeQuery {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             throw UnsupportedOperationException("view tree requires Android 11 (API 30)")
         }
+        return session("getViewTree($displayId)") { JSONArray(windows(displayId).map(::window)).toString() }
+    }
+
+    /**
+     * 對 [displayId] 上 [ref]（[dump] 節點的 `ref`）指到的節點執行 [action]
+     * （`IMoonClickerService.UI_ACTION_*`）；[ref] 為 null 時對有輸入焦點的節點。
+     * 找不到節點或 app 拒絕動作回 false。例外同 [dump]，另外 [action] 未知、[ref] 格式不對、
+     * `UI_ACTION_SET_TEXT` 沒給 [text] 時拋 IllegalArgumentException。
+     */
+    @Synchronized
+    fun perform(displayId: Int, ref: String?, action: Int, text: String?): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            throw UnsupportedOperationException("view tree requires Android 11 (API 30)")
+        }
+        val (actionId, arguments) = when (action) {
+            IMoonClickerService.UI_ACTION_SET_TEXT -> {
+                requireNotNull(text) { "UI_ACTION_SET_TEXT requires text" }
+                AccessibilityNodeInfo.ACTION_SET_TEXT to Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+                }
+            }
+            IMoonClickerService.UI_ACTION_FOCUS -> AccessibilityNodeInfo.ACTION_FOCUS to null
+            IMoonClickerService.UI_ACTION_SUBMIT -> AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id to null
+            else -> throw IllegalArgumentException("unknown ui action $action")
+        }
+        val target = ref?.let(::parseRef)
+        return session("performUiAction($displayId, $ref, $action)") {
+            val node = if (target == null) inputFocus(displayId) else find(displayId, target.first, target.second)
+            node?.performAction(actionId, arguments) ?: false
+        }
+    }
+
+    /**
+     * 執行 [block]；失敗時釋放連線（可能已經壞了，下次重新註冊）並轉成 binder 能傳的例外。
+     * 不論成敗都重新計時閒置釋放。
+     */
+    private fun <T> session(what: String, block: () -> T): T {
         handler.removeCallbacks(release)
         try {
-            return JSONArray(windows(displayId).map(::window)).toString()
+            return block()
         } catch (t: Throwable) {
-            Timber.w(t, "getViewTree($displayId) failed")
-            // 連線可能已經壞了，下次重新註冊。
+            Timber.w(t, "$what failed")
             close()
-            throw t.toBinderException("getViewTree")
+            throw t.toBinderException(what.substringBefore('('))
         } finally {
             handler.postDelayed(release, IDLE_RELEASE_MS)
         }
@@ -76,6 +115,25 @@ internal class ViewTreeQuery {
             if (windows.isNotEmpty() || SystemClock.uptimeMillis() >= deadline) return windows
             SystemClock.sleep(FIRST_WINDOWS_POLL_MS)
         }
+    }
+
+    /** 視窗由上而下，取第一個有輸入焦點的節點。不用 `UiAutomation.findFocus`：它跟著頂層焦點顯示器走。 */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun inputFocus(displayId: Int): AccessibilityNodeInfo? =
+        windows(displayId).firstNotNullOfOrNull { it.root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }
+
+    /** 視窗關掉或節點已不在樹上時回 null。 */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun find(displayId: Int, windowId: Int, sourceNodeId: Long): AccessibilityNodeInfo? {
+        val root = windows(displayId).firstOrNull { it.id == windowId }?.root ?: return null
+        val pending = ArrayDeque(listOf(root))
+        var budget = MAX_NODES
+        while (pending.isNotEmpty() && budget-- > 0) {
+            val node = pending.removeFirst()
+            if (node.sourceNodeId == sourceNodeId) return node
+            for (i in 0 until node.childCount) node.getChild(i)?.let(pending::addLast)
+        }
+        return null
     }
 
     private fun connect(): UiAutomation = asSelf {
@@ -126,6 +184,7 @@ internal class ViewTreeQuery {
             node.text?.let { put("text", it.toString()) }
             node.viewIdResourceName?.let { put("id", it) }
             node.contentDescription?.let { put("desc", it.toString()) }
+            put("ref", "${node.windowId}:${node.sourceNodeId}")
             put("x", bounds.left)
             put("y", bounds.top)
             put("w", bounds.width())
@@ -166,6 +225,17 @@ internal class ViewTreeQuery {
         AccessibilityWindowInfo.TYPE_SPLIT_SCREEN_DIVIDER -> "split_screen_divider"
         else -> "unknown"
     }
+
+    /** `"<windowId>:<sourceNodeId>"`，見 [node]。 */
+    private fun parseRef(ref: String): Pair<Int, Long> {
+        val windowId = ref.substringBefore(':', "").toIntOrNull()
+        val sourceNodeId = ref.substringAfter(':', "").toLongOrNull()
+        require(windowId != null && sourceNodeId != null) { "malformed ui node ref \"$ref\"" }
+        return windowId to sourceNodeId
+    }
+
+    private val AccessibilityNodeInfo.sourceNodeId: Long
+        get() = Refine.unsafeCast<AccessibilityNodeInfoHidden>(this).sourceNodeId
 
     private companion object {
         const val IDLE_RELEASE_MS = 30_000L

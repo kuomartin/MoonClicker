@@ -26,6 +26,10 @@ internal data class PuppetState(
     val touches: List<PuppetRecorder.Touch> = emptyList(),
     /** 收到的按鍵依序還原成的字元；沒有對應字元的鍵（Shift 等）不列入。 */
     val typed: String = "",
+    /** [PuppetControl.field] 輸入框目前的內容。 */
+    val fieldText: String = "",
+    /** 輸入框收到 `onEditorAction` 的次數。 */
+    val submits: Int = 0,
 )
 
 /**

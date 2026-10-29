@@ -115,6 +115,20 @@ interface IMoonClickerService {
      */
     String getViewTree(int displayId) = 308;
 
+    /** performUiAction 的動作：ACTION_SET_TEXT，以 text 整段取代。 */
+    const int UI_ACTION_SET_TEXT = 1;
+    /** performUiAction 的動作：ACTION_FOCUS。 */
+    const int UI_ACTION_FOCUS = 2;
+    /** performUiAction 的動作：ACTION_IME_ENTER。 */
+    const int UI_ACTION_SUBMIT = 3;
+
+    /**
+     * 對 [displayId] 上的節點執行 accessibility 動作。ref 是 getViewTree 節點的 `ref` 欄位；
+     * null 時對該顯示器上有輸入焦點的節點。找不到節點、節點已消失或 app 拒絕動作時回 false。
+     * 例外與 getViewTree 相同；action 不是 UI_ACTION_* 時拋 IllegalArgumentException。
+     */
+    boolean performUiAction(int displayId, String ref, int action, String text) = 309;
+
     /**
      * points: flattened [x1, y1, x2, y2, ...]
      */

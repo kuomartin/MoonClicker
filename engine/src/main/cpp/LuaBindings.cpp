@@ -806,6 +806,28 @@ int lua_ui_tree_json(lua_State *L) {
     return 1;
 }
 
+/**
+ * `ui` 模組執行節點動作用，不公開給腳本。[1] 函式名，[2] 節點 ref 或 nil（輸入焦點），
+ * [3] `IMoonClickerService.UI_ACTION_*`，[4] 文字或 nil。文字以 UTF-8 位元組傳：
+ * NewStringUTF 吃的是 modified UTF-8，會弄壞 emoji 這類 BMP 以外的字。
+ */
+int lua_ui_action(lua_State *L) {
+    ScriptRuntime *runtime = self(L);
+    const char *function = luaL_checkstring(L, 1);
+    const char *ref = luaL_optstring(L, 2, nullptr);
+    auto action = static_cast<jint>(luaL_checkinteger(L, 3));
+    size_t length = 0;
+    const char *text = luaL_optlstring(L, 4, nullptr, &length);
+    JNIEnv *env = runtime->env();
+    LocalRef<jstring> jRef(env, ref ? env->NewStringUTF(ref) : nullptr);
+    LocalRef<jbyteArray> jText(env, text ? env->NewByteArray(static_cast<jsize>(length)) : nullptr);
+    if (text) {
+        env->SetByteArrayRegion(jText.get(), 0, static_cast<jsize>(length), reinterpret_cast<const jbyte *>(text));
+    }
+    lua_pushboolean(L, runtime->hostBoolean(L, function, runtime->host().uiAction, jRef.get(), action, jText.get()));
+    return 1;
+}
+
 int lua_ui_now_ms(lua_State *L) {
     lua_pushinteger(L, nowMs());
     return 1;
@@ -818,6 +840,8 @@ void registerUi(lua_State *L, ScriptRuntime *runtime) {
     }
     lua_pushlightuserdata(L, runtime);
     lua_pushcclosure(L, lua_ui_tree_json, 1);
+    lua_pushlightuserdata(L, runtime);
+    lua_pushcclosure(L, lua_ui_action, 1);
     lua_pushcfunction(L, lua_ui_now_ms);
     lua_getfield(L, LUA_REGISTRYINDEX, LUA_LOADED_TABLE);
     lua_getfield(L, -1, "cjson");
@@ -826,7 +850,7 @@ void registerUi(lua_State *L, ScriptRuntime *runtime) {
     lua_pop(L, 1);       // cjson 表
     lua_pushlightuserdata(L, runtime);
     lua_pushcclosure(L, lua_sleep, 1);
-    lua_call(L, 4, 1);
+    lua_call(L, 5, 1);
     lua_setglobal(L, "ui");
 }
 

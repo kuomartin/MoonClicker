@@ -43,4 +43,5 @@ internal val ALL_STUB_CONTRACTS: List<StubContracts> = listOf(
     SURFACE_CONTROL_HIDDEN,
     WINDOW_MANAGER_GLOBAL,
     UI_AUTOMATION_HIDDEN, // IUiAutomationConnection has no members
+    ACCESSIBILITY_NODE_INFO_HIDDEN,
 )

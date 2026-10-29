@@ -45,6 +45,7 @@ struct HostMethods {
     jmethodID releaseMirror = nullptr;  // ()Z
     jmethodID isMirrorActive = nullptr; // ()Z
     jmethodID viewTree = nullptr;       // ()[B   UTF-8 JSON
+    jmethodID uiAction = nullptr;       // (Ljava/lang/String;I[B)Z   ref, action, UTF-8 text
     jmethodID replResult = nullptr;     // (JI[B)V   id, status, UTF-8 output
 };
 
