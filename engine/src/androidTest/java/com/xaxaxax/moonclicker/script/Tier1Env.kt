@@ -1,5 +1,8 @@
 package com.xaxaxax.moonclicker.script
 
+import android.app.UiAutomation
+import android.app.UiAutomationConnection
+import android.app.UiAutomationHidden
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,6 +16,7 @@ import android.media.ImageReader
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.PowerManager
 import android.os.SystemClock
@@ -54,7 +58,7 @@ class Tier1Env(
      * 傳 `UiAutomation.FLAG_DONT_USE_ACCESSIBILITY`（API 33+）時，測試進程的 UiAutomation 不向無障礙
      * 系統註冊，把系統唯一的位置留給服務自己的 view tree 查詢。shell 指令與 shell 身分照常可用。
      */
-    uiAutomationFlags: Int = 0,
+    private val uiAutomationFlags: Int = 0,
 ) : ExternalResource() {
 
     val context: Context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -108,7 +112,24 @@ class Tier1Env(
         }
         // 不等閒置釋放：下一個測試的 instrumentation UiAutomation 要註冊。
         if (::service.isInitialized) service.viewTreeQuery.close()
+        if (uiAutomationFlags and UiAutomation.FLAG_DONT_USE_ACCESSIBILITY != 0) restoreDontUseAccessibility()
         runCatching { uiAutomation.dropShellPermissionIdentity() }
+    }
+
+    /**
+     * 註冊一個帶 `FLAG_DONT_USE_ACCESSIBILITY` 的 UiAutomation 並刻意不斷開，讓系統記的旗標回到
+     * 測試進程用的那個。
+     *
+     * 系統（`UiAutomationManager`）只記最後一次註冊帶的旗標，不分是誰註冊的。服務的 view tree 查詢
+     * 註冊時把它改成「使用無障礙」，釋放後也不還原；`Instrumentation.finish()` 斷開測試進程的
+     * UiAutomation 時，系統就以為它佔著無障礙的位置卻找不到註冊，丟 `UiAutomationService ... not
+     * registered!`，整個 run 被判失敗。測試進程自己那個連線斷開後不能重連，所以另開一個。
+     *
+     * 帶這個旗標的註冊不佔系統唯一的位置，下一個測試的服務照樣註冊得到。旗標要撐到
+     * `Instrumentation.finish()`，所以不斷開，跟著測試進程結束。註冊要 shell 身分，得在放掉之前做。
+     */
+    private fun restoreDontUseAccessibility() {
+        UiAutomationHidden(Looper.getMainLooper(), UiAutomationConnection()).connect(uiAutomationFlags)
     }
 
     /**
