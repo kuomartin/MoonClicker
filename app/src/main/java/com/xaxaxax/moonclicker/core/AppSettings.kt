@@ -1,6 +1,7 @@
 package com.xaxaxax.moonclicker.core
 
 import android.content.Context
+import android.os.Build
 import androidx.core.content.edit
 import com.xaxaxax.moonclicker.TopLevelDestination
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -137,11 +138,15 @@ class AppSettings @Inject constructor(
     }
 
     private val _virtualDeviceEnabled =
-        MutableStateFlow(prefs.getBoolean(KEY_VIRTUAL_DEVICE_ENABLED, false))
+        MutableStateFlow(prefs.getBoolean(KEY_VIRTUAL_DEVICE_ENABLED, Build.VERSION.SDK_INT > Build.VERSION_CODES.BAKLAVA))
 
     /**
-     * 實驗性功能：新的虛擬顯示經 VirtualDevice 建立（issue #124，Android 13+）。開著的期間 shell
-     * 持有一個 companion association，見 docs/virtual-display-pitfalls.md。
+     * 新的虛擬顯示經 VirtualDevice 建立（Android 13+）。開著的期間 shell 持有一個 companion
+     * association，見 docs/virtual-display-pitfalls.md。
+     *
+     * Android 17 起預設開啟：一般虛擬顯示要的 OWN_DISPLAY_GROUP 在 17 上會被歸進預設 display group
+     * （issue #124），跟著主螢幕休眠；VirtualDevice 的顯示保有自己的 group。16 以下仍是預設關閉的
+     * 實驗性選項。使用者設過的值優先於預設值。
      */
     val virtualDeviceEnabled: StateFlow<Boolean> = _virtualDeviceEnabled.asStateFlow()
 

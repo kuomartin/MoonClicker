@@ -344,7 +344,13 @@ private fun SettingsScreenContent(
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     item {
-                        Section(name = stringResource(R.string.settings_experimental)) {
+                        // Android 17 起是預設行為，不再列為實驗性功能，見 AppSettings.virtualDeviceEnabled。
+                        val sectionName = if (Build.VERSION.SDK_INT > Build.VERSION_CODES.BAKLAVA) {
+                            R.string.settings_virtual_displays
+                        } else {
+                            R.string.settings_experimental
+                        }
+                        Section(name = stringResource(sectionName)) {
                             ToggleSettingItem(
                                 name = stringResource(R.string.settings_virtual_device),
                                 description = stringResource(R.string.settings_virtual_device_note),
