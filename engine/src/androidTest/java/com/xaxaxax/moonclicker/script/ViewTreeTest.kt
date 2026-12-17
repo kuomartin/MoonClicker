@@ -35,8 +35,8 @@ class ViewTreeTest {
 
     @Test
     fun ui_wait_finds_the_puppet_on_a_virtual_display() {
-        val displayId = env.createDisplay()
-        env.launchPuppet(displayId)
+        // 等啟動轉場結束：轉場期間視窗整個水平滑入，節點的 x 跟著位移，寬度仍是整個顯示器。
+        val displayId = env.stage()
 
         val outcome = LuaScriptRunner(service = env.service, displayId = displayId).use {
             it.run(
