@@ -997,6 +997,14 @@ void registerApi(lua_State *L, ScriptRuntime *runtime) {
     lua_pushcclosure(L, lua_log, 1);
     lua_setglobal(L, "log");
 
+    // 量測用（spike/vision-colors-bench，不進 master）：單調時鐘，微秒。
+    lua_pushcfunction(L, [](lua_State *L) -> int {
+        lua_pushinteger(L, std::chrono::duration_cast<std::chrono::microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count());
+        return 1;
+    });
+    lua_setglobal(L, "now_us");
+
     lua_pushlightuserdata(L, runtime);
     lua_pushcclosure(L, lua_sleep, 1);
     lua_setglobal(L, "sleep");
