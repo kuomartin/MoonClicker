@@ -183,6 +183,29 @@ class VisionColorTest {
         )
     }
 
+    /**
+     * 彩色模板要以 RGBA 比對：帶 alpha 的 PNG 由 `imread` 讀出是 BGRA，沒轉的話紅藍對調，
+     * 這組紅、綠、藍色塊的分數只剩約 0.56。黑白的標記模板測不出這件事。
+     */
+    @Test
+    fun a_colored_template_with_alpha_matches_its_own_colors() {
+        val (displayId, swatch) = stageWithSwatches()
+
+        val outcome = LuaScriptRunner(service = env.service, displayId = displayId, hasVision = true).use {
+            it.run(
+                main = """
+                    local hit = vision.find({ image = "swatch.png", roi = ${roiAround(swatch)}, threshold = 0 })
+                    data.set("confidence", hit and hit.confidence or -1)
+                """.trimIndent(),
+                assets = mapOf("swatch.png" to PuppetSwatch.png()),
+            )
+        }
+
+        assertEquals(EngineRunState.Finished, outcome.runState)
+        val confidence = outcome.data["confidence"] as Double
+        assertTrue("confidence $confidence", confidence >= 0.99)
+    }
+
     private fun stageWithSwatches(): Pair<Int, Rect> {
         val displayId = env.stage()
         PuppetActivity.setSwatches(true)

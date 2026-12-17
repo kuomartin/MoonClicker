@@ -93,7 +93,10 @@ cv::Mat VisionMatcher::templateFor(const VisionRequest &request) {
     // 模板是邏輯空間的產物，影格現在也是（distributor 已經把 v 轉正，見 ADR-0017），
     // 兩者同一個方向，不需要再轉模板去對齊。見 ADR-0013。
 
-    if (image.channels() == 3) {
+    // imread 讀出的是 BGR(A)，影格是 RGBA（NativeImageReader）。
+    if (image.channels() == 4) {
+        cv::cvtColor(image, image, cv::COLOR_BGRA2RGBA);
+    } else if (image.channels() == 3) {
         cv::cvtColor(image, image, cv::COLOR_BGR2RGBA);
     } else if (image.channels() == 1) {
         cv::cvtColor(image, image, cv::COLOR_GRAY2RGBA);

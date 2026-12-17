@@ -1,7 +1,10 @@
 package com.xaxaxax.moonclicker.script.puppet
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import java.io.ByteArrayOutputStream
 
 /**
  * 找色測試的圖樣：三個實心色塊排成 L 形——基準色在左上，右邊與下面各一塊。實心、不反鋸齒，
@@ -18,6 +21,20 @@ internal object PuppetSwatch {
     private val CELLS = listOf(0 to 0, CELL to 0, 0 to CELL)
 
     private val paint = Paint().apply { isAntiAlias = false }
+
+    /**
+     * 與畫面上的圖樣一模一樣的模板 PNG：右下沒有色塊的那格是 puppet 的背景色。Bitmap 存成的 PNG
+     * 帶 alpha，`imread` 讀出來是 BGRA。
+     */
+    fun png(): ByteArray {
+        val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.DKGRAY)
+        draw(canvas, 0, 0)
+        val out = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        return out.toByteArray()
+    }
 
     fun draw(canvas: Canvas, left: Int, top: Int) {
         CELLS.forEachIndexed { i, (dx, dy) ->
