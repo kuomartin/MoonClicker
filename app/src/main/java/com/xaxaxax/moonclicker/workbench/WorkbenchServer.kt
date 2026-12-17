@@ -44,6 +44,9 @@ import java.net.Inet4Address
 import java.net.NetworkInterface
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -229,9 +232,13 @@ class WorkbenchServer @Inject constructor(
     /** 目前監聽的 "ip:port"，供 QR code 配對顯示；server 未啟動時是 null。 */
     val address: StateFlow<String?> = _address.asStateFlow()
 
-    /** @return 是否成功啟動——bind 失敗（例如 port 被佔用）時回傳 false，不讓例外往外拋。 */
-    fun start(): Boolean {
-        if (server != null) return true
+    /**
+     * @return 啟動失敗的原因，成功（或已在跑）時是 null——bind 失敗（例如 port 被佔用）時不讓例外
+     * 往外拋，交給呼叫端顯示：release 版沒有 Timber tree，這是使用者唯一看得到原因的地方。
+     */
+    @OptIn(DelicateCoroutinesApi::class)
+    fun start(): Throwable? {
+        if (server != null) return null
         return try {
             // 為了支援 Android 模擬器透過 adb forward 連線 (來源 IP 為 127.0.0.1)，
             // 這裡改為綁定 0.0.0.0 監聽所有網卡。
@@ -239,10 +246,16 @@ class WorkbenchServer @Inject constructor(
             // 可能是 Ktor 的 0.0.0.0 觸發了 dual-stack wildcard bug。
             val host = "0.0.0.0"
             val scriptsRoot = scriptStore.root
-            server = embeddedServer(
+            // CIO 在自己的根 coroutine 裡 bind，失敗時例外除了讓 start() 拋出之外，還會以未處理例外
+            // 往上冒到 thread 的 uncaught handler，直接殺掉整個 process。原因已由下面的 catch
+            // 回報，這裡只需要接住它。
+            server = GlobalScope.embeddedServer(
                 CIO,
                 port = PORT,
                 host = host,
+                parentCoroutineContext = CoroutineExceptionHandler { _, t ->
+                    Timber.e(t, "WorkbenchServer coroutine failed")
+                },
                 // 預設 watchPaths 會讓 stop() 惰性建立再關閉一個 WatchService，Android 的 finalizer 隨後再 close
                 // 一次就丟 ClosedWatchServiceException。不需要 auto-reload，直接關掉。
                 watchPaths = emptyList(),
@@ -259,10 +272,11 @@ class WorkbenchServer @Inject constructor(
                 },
             ).start(wait = false)
             _address.value = "${localIpv4Address()}:$PORT" // UI 顯示仍保留實際區網 IP 供參考
-            true
+            null
         } catch (t: Throwable) {
             Timber.e(t, "WorkbenchServer failed to bind port $PORT")
-            false
+            // CIO 拋出的是包著真正原因（例如 BindException）的 JobCancellationException。
+            generateSequence(t) { it.cause }.last()
         }
     }
 

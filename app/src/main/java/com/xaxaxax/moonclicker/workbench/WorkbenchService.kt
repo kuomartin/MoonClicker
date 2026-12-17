@@ -14,6 +14,7 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.content.getSystemService
 import com.xaxaxax.moonclicker.R
@@ -58,16 +59,10 @@ class WorkbenchService : Service() {
 
         createChannel()
 
-        // bind 失敗（例如 port 被佔用）就乾脆別把這個 process 帶進前景服務——
-        // startForeground() 之前拋例外會讓整個 App crash，不只是這個功能失敗。
-        if (!workbenchServer.start()) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
-        connectivityManager?.registerDefaultNetworkCallback(networkCallback)
-        registerMdnsService()
-
+        // 以 startForegroundService() 啟動的服務，在 startForeground() 之前就被停掉，系統一樣會
+        // 丟 ForegroundServiceDidNotStartInTimeException 殺掉整個 process。所以一律先進前景，
+        // bind 失敗（例如 port 被佔用）再退出前景並關掉偏好值——否則每次開 App 的對帳都會重新
+        // 啟動服務、再 crash 一次。
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_info_details)
             .setContentTitle(getString(R.string.workbench_notification_title))
@@ -90,6 +85,18 @@ class WorkbenchService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+
+        val startError = workbenchServer.start()
+        if (startError != null) {
+            appSettings.setWorkbenchEnabled(false)
+            Toast.makeText(this, getString(R.string.workbench_start_failed, startError.toString()), Toast.LENGTH_LONG).show()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        connectivityManager?.registerDefaultNetworkCallback(networkCallback)
+        registerMdnsService()
         return START_STICKY
     }
 

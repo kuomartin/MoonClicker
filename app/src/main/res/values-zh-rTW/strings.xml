@@ -266,6 +266,7 @@
     <string name="workbench_notification_channel_description">腳本工作台 server 開啟時的常駐通知。</string>
     <string name="workbench_notification_title">腳本工作台正在監聽</string>
     <string name="workbench_notification_action_stop">關閉</string>
+    <string name="workbench_start_failed">無法啟動 Script Workbench server：%1$s</string>
 
     <!-- Workbench Pairing / Security -->
     <string name="settings_pairing_title">裝置配對 (PIN Pairing)</string>
