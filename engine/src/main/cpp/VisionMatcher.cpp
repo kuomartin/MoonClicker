@@ -176,15 +176,15 @@ std::vector<VisionHit> VisionMatcher::matchColors(const VisionRequest &request, 
     if (x0 > x1 || y0 > y1) return hits;
 
     const int channels = area.channels();
-    const int tolerance = request.tolerance;
-    // 回傳最差那個通道差；超過 tolerance 回傳 -1。
+    const int maxDiff = request.maxDiff;
+    // 回傳最差那個通道差；超過 maxDiff 回傳 -1。
     auto diff = [&](int x, int y, uint32_t rgb) -> int {
         const uchar *p = area.ptr<uchar>(y - origin.y) + static_cast<size_t>(x - origin.x) * channels;
         int dr = std::abs(int(p[0]) - int((rgb >> 16) & 0xff));
         int dg = std::abs(int(p[1]) - int((rgb >> 8) & 0xff));
         int db = std::abs(int(p[2]) - int(rgb & 0xff));
         int worst = std::max(dr, std::max(dg, db));
-        return worst <= tolerance ? worst : -1;
+        return worst <= maxDiff ? worst : -1;
     };
 
     // 每個候選打包成 (最差差值, 掃描順序)：排序後同分的保持由上而下、由左而右。
@@ -232,7 +232,8 @@ std::vector<VisionHit> VisionMatcher::matchColors(const VisionRequest &request, 
         hit.h = h;
         hit.cx = hit.x + w / 2.0;
         hit.cy = hit.y + h / 2.0;
-        hit.confidence = 1.0 - static_cast<double>(candidate >> 48) / 255.0;
+        hit.diff = static_cast<int>(candidate >> 48);
+        hit.score = 1.0 - hit.diff / 255.0;
         hits.push_back(hit);
     }
     return hits;
@@ -350,7 +351,8 @@ std::vector<std::vector<VisionHit>> VisionMatcher::matchEach(const std::vector<V
         std::vector<std::pair<const OcrLine *, TextMatch>> found;
         for (const auto &line: linesIn(*ocr, frame, area, true, textCache)) {
             TextMatch candidate = matchText(request.text, line.text, request.exact);
-            if (candidate.similarity >= request.threshold) found.emplace_back(&line, candidate);
+            int allowed = request.maxErrors >= 0 ? request.maxErrors : defaultMaxErrors(candidate.targetLength);
+            if (candidate.targetLength > 0 && candidate.errors <= allowed) found.emplace_back(&line, candidate);
         }
         // stable：同分時留閱讀順序在前的那一行。
         std::stable_sort(found.begin(), found.end(), [](const auto &a, const auto &b) {
@@ -368,7 +370,8 @@ std::vector<std::vector<VisionHit>> VisionMatcher::matchEach(const std::vector<V
             hit.h = box.height;
             hit.cx = box.x + box.width / 2.0;
             hit.cy = box.y + box.height / 2.0;
-            hit.confidence = textMatch.similarity;
+            hit.score = textMatch.similarity;
+            hit.errors = textMatch.errors;
             hit.text = line->text;
             out.push_back(hit);
         }
@@ -448,7 +451,7 @@ std::vector<std::vector<VisionHit>> VisionMatcher::matchEach(const std::vector<V
             double minVal, maxVal;
             cv::Point minLoc, maxLoc;
             cv::minMaxLoc(result, &minVal, &maxVal, &minLoc, &maxLoc);
-            if (maxVal < request.threshold) break;
+            if (maxVal < request.minScore) break;
 
             // 回到未縮放的影格空間——影格本身已經是邏輯空間，不需要再轉一次。
             VisionHit hit;
@@ -459,7 +462,7 @@ std::vector<std::vector<VisionHit>> VisionMatcher::matchEach(const std::vector<V
             hit.h = templateImage.rows / request.scale;
             hit.cx = hit.x + hit.w / 2.0;
             hit.cy = hit.y + hit.h / 2.0;
-            hit.confidence = maxVal;
+            hit.score = std::max(0.0, maxVal);
             hits[i].push_back(hit);
 
             cv::Rect suppress(maxLoc.x - templateImage.cols / 2, maxLoc.y - templateImage.rows / 2,

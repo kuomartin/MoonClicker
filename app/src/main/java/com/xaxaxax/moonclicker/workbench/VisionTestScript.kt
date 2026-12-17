@@ -44,12 +44,11 @@ object VisionTestScript {
         data.set("visionTest", { started = true })
         while true do
           local hit = vision.find({
-            image = "${imagePath.escapeLua()}",
+            image = { path = "${imagePath.escapeLua()}", min_score = $threshold },
             roi = { x = ${roi.x}, y = ${roi.y}, w = ${roi.w}, h = ${roi.h} },
-            threshold = $threshold,
           })
           if hit then
-            data.set("visionTest", { hit = true, confidence = hit.confidence, cx = hit.cx, cy = hit.cy, x = hit.x, y = hit.y, w = hit.w, h = hit.h })
+            data.set("visionTest", { hit = true, confidence = hit.score, cx = hit.cx, cy = hit.cy, x = hit.x, y = hit.y, w = hit.w, h = hit.h })
           else
             data.set("visionTest", { hit = false })
           end

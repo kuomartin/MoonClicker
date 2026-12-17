@@ -125,7 +125,7 @@ class VisionCoordinatesTest(private val orientation: Orientation) {
             if hit ~= nil then
                 data.set("cx", hit.cx)
                 data.set("cy", hit.cy)
-                data.set("confidence", hit.confidence)
+                data.set("score", hit.score)
             end
             """.trimIndent(),
         )
@@ -135,7 +135,7 @@ class VisionCoordinatesTest(private val orientation: Orientation) {
         assertEquals(
             "vision.wait never matched $template at display rotation " +
                     "${env.displayRotation(displayId)}; puppet ${PuppetRecorder.current}\n" +
-                    // miss 時 confidence 一律是 0（低於門檻就 continue），所以這裡讀得到的是
+                    // miss 時 score 一律是 0（低於門檻就 continue），所以這裡讀得到的是
                     // 「哪張圖、找到沒」，不是相關係數。
                     "last match = ${outcome.lastVisionResult}\n" +
                     env.logcat("VisionMatcher", "NativeImageReader", "GlesDistributor", "LuaEngine"),
@@ -146,7 +146,7 @@ class VisionCoordinatesTest(private val orientation: Orientation) {
         val cy = (outcome.data["cy"] as Double).toInt()
         assertTrue(
             "at display rotation ${env.displayRotation(displayId)} vision put $template at " +
-                    "($cx, $cy) but it was drawn at $drawnAt (confidence ${outcome.data["confidence"]})",
+                    "($cx, $cy) but it was drawn at $drawnAt (score ${outcome.data["score"]})",
             drawnAt.contains(cx, cy),
         )
     }

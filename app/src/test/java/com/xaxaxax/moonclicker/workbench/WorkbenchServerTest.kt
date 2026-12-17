@@ -1052,7 +1052,7 @@ class WorkbenchServerTest {
             val lua = File(temp.root, ".__vision_test__/main.lua").readText()
             assertTrue(lua.contains("""data.set("visionTest", { started = true })"""))
             assertTrue(lua.contains(File(dir, "button.png").absolutePath))
-            assertTrue(lua.contains("threshold = 0.85"))
+            assertTrue(lua.contains("min_score = 0.85"))
         }
     }
 
@@ -1071,9 +1071,8 @@ class WorkbenchServerTest {
             val lua = File(temp.root, ".__ocr_test__/main.lua").readText()
             assertTrue(lua.contains("""data.set("ocrTest", { started = true })"""))
             // 引號跳脫、換行寫成 \010：一個字元都不能讓 Lua 字串提早結束或斷行。
-            assertTrue(lua, lua.contains("""text = "開始\"\010","""))
-            assertTrue(lua.contains("exact = true"))
-            assertTrue(lua.contains("threshold = 0.9"))
+            // 正規化後 3 個字（換行不算），(1 − 0.9) × 3 不到 1 個錯字。
+            assertTrue(lua, lua.contains("""text = { "開始\"\010", exact = true, max_errors = 0 },"""))
             assertTrue(lua.contains("roi = { x = 1, y = 2, w = 3, h = 4 }"))
             assertTrue(lua.contains("sleep(500)"))
         }

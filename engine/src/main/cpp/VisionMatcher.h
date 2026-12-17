@@ -30,11 +30,11 @@ struct VisionRequest {
     std::string text;           // 要找的文字；模板、找色請求為空
     /** 第一個點是基準點，位移固定為 0, 0；模板、文字請求為空。 */
     std::vector<ColorPoint> colors;
-    /** 找色時每個通道允許的最大差（0–255）。 */
-    int tolerance = 16;
+    // 門檻用各種類自己的單位（ADR-0022），只有該種類會讀。
+    double minScore = 0.8;      // 模板：TM_CCOEFF_NORMED 分數的下限
+    int maxErrors = -1;         // 文字：錯字數的上限；負數表示依目標長度決定（見 defaultMaxErrors）
+    int maxDiff = 16;           // 找色：最差那個點的通道差上限（0–255）
     bool exact = false;         // 文字與整行比對，而不是找子字串（見 TextMatch.h）
-    /** 模板是比對分數的下限，文字是 Levenshtein 相似度的下限。 */
-    double threshold = 0.8;
     double scale = 1.0;         // 比對前把影格與模板一起縮小，純粹是效能旋鈕；只用於模板
     bool gray = false;          // 只用於模板
     bool hasRoi = false;
@@ -44,6 +44,11 @@ struct VisionRequest {
     bool isColors() const { return !colors.empty(); }
 };
 
+/** 文字請求沒指定 `max_errors` 時的容錯：1–3 個字 0、4–7 個字 1、8 個字以上 2（ADR-0022）。 */
+inline int defaultMaxErrors(int targetLength) {
+    return targetLength >= 8 ? 2 : targetLength >= 4 ? 1 : 0;
+}
+
 /** 命中的位置。**全部都是邏輯空間座標**——可以直接餵給 input.tap。 */
 struct VisionHit {
     bool found = false;
@@ -51,10 +56,14 @@ struct VisionHit {
     double w = 0, h = 0;
     double cx = 0, cy = 0;      // 中心點
     /**
-     * 模板是比對分數，文字是相似度——都是 `threshold` 比較的那個值。找色是 1 減去最差那個點的最大
-     * 通道差除以 255。
+     * 0–1、越大越像，只用於排序與顯示，不與門檻比較（ADR-0022）：模板是夾到 0 以上的比對分數，文字是
+     * 1 − 錯字數 / 分母（見 TextMatch），找色是 1 − [diff] / 255。
      */
-    double confidence = 0;
+    double score = 0;
+    /** 文字請求的錯字數；其他種類為 -1。 */
+    int errors = -1;
+    /** 找色請求最差那個點的通道差；其他種類為 -1。 */
+    int diff = -1;
     /** 文字請求命中的那一整行的辨識結果。 */
     std::string text;
 };
@@ -102,7 +111,7 @@ public:
     std::vector<VisionHit> match(const std::vector<VisionRequest> &requests, Ocr *ocr = nullptr);
 
     /**
-     * 對最新影格找出 [request] 的所有命中，依 confidence 由高到低，至多 [kMaxHits] 個；第一個與
+     * 對最新影格找出 [request] 的所有命中，依 score 由高到低，至多 [kMaxHits] 個；第一個與
      * [match] 的結果相同。文字請求每一行至多一個；模板請求彼此重疊超過模板一半的只留最像的。
      */
     std::vector<VisionHit> findAll(const VisionRequest &request, Ocr *ocr = nullptr);
@@ -151,11 +160,11 @@ private:
      */
     cv::Mat snapshotArea(bool hasArea, const cv::Rect &area, cv::Point &origin);
 
-    /** 找色請求在 [area]（影格座標，左上角為 [origin]）內的所有命中，依 confidence 由高到低，至多 [limit] 個。 */
+    /** 找色請求在 [area]（影格座標，左上角為 [origin]）內的所有命中，依 score 由高到低，至多 [limit] 個。 */
     std::vector<VisionHit> matchColors(const VisionRequest &request, const cv::Mat &area, cv::Point origin,
                                        size_t limit) const;
 
-    /** 每個 request 的所有命中，各自依 confidence 由高到低，至多 [limit] 個。 */
+    /** 每個 request 的所有命中，各自依 score 由高到低，至多 [limit] 個。 */
     std::vector<std::vector<VisionHit>> matchEach(const std::vector<VisionRequest> &requests, Ocr *ocr,
                                                   size_t limit);
 

@@ -24,7 +24,7 @@ class VisionColorTest {
     @get:Rule
     val env = Tier1Env()
 
-    /** 影格經過 GLES distributor；色彩要原樣送到，找色的 tolerance 才有意義。 */
+    /** 影格經過 GLES distributor；色彩要原樣送到，找色的 max_diff 才有意義。 */
     @Test
     fun pixel_reads_the_colors_the_puppet_drew() {
         val (displayId, swatch) = stageWithSwatches()
@@ -59,7 +59,7 @@ class VisionColorTest {
             data.set("found", hit ~= nil)
             if hit then
                 data.set("x", hit.x); data.set("y", hit.y); data.set("w", hit.w); data.set("h", hit.h)
-                data.set("confidence", hit.confidence)
+                data.set("score", hit.score); data.set("diff", hit.diff)
             end
             """.trimIndent(),
         )
@@ -73,9 +73,9 @@ class VisionColorTest {
         assertEquals(PuppetSwatch.CELL + 1, (outcome.data["h"] as Number).toInt())
     }
 
-    /** 以實際讀到的顏色為基準偏移，邊界只取決於 tolerance 的比較，不受色彩管線的誤差影響。 */
+    /** 以實際讀到的顏色為基準偏移，邊界只取決於 max_diff 的比較，不受色彩管線的誤差影響。 */
     @Test
-    fun a_channel_off_by_the_tolerance_matches_and_one_more_does_not() {
+    fun a_channel_off_by_max_diff_matches_and_one_more_does_not() {
         val (displayId, swatch) = stageWithSwatches()
 
         val outcome = env.runScript(
@@ -83,7 +83,7 @@ class VisionColorTest {
             """
             local base = vision.pixel(${swatch.left}, ${swatch.top})
             local function request(offset)
-                return { colors = { {0, 0, base + offset * 0x100} }, tolerance = 16, roi = ${roiAround(swatch)} }
+                return { colors = { {0, 0, base + offset * 0x100}, max_diff = 16 }, roi = ${roiAround(swatch)} }
             end
             data.set("within", vision.find(request(16)) ~= nil)
             data.set("beyond", vision.find(request(17)) ~= nil)
@@ -206,7 +206,7 @@ class VisionColorTest {
     private companion object {
         const val CENTER = PuppetSwatch.CELL / 2
         const val MARGIN = 20
-        /** 色彩管線允許的誤差；超過就代表 distributor 改了顏色，找色的 tolerance 會被吃掉。 */
+        /** 色彩管線允許的誤差；超過就代表 distributor 改了顏色，找色的 max_diff 會被吃掉。 */
         const val PIPELINE_TOLERANCE = 2
         const val APPEAR_DELAY_MS = 2_000L
     }
