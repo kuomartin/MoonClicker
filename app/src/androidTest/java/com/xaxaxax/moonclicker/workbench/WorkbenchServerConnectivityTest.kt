@@ -16,7 +16,7 @@ import java.net.Socket
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -57,7 +57,7 @@ class WorkbenchServerConnectivityTest {
 
     @Test
     fun health_check_succeeds_over_the_address_the_server_actually_bound() {
-        assertTrue("server failed to start", server.start())
+        assertNull("server failed to start", server.start())
         val host = server.localIpv4Address()
         // 退回 "0.0.0.0" 就是退回會觸發 dual-stack wildcard bug 的起點，見
         // WorkbenchServer.localIpv4Address 的說明——這裡直接把回歸擋在測試裡。
