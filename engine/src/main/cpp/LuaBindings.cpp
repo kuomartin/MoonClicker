@@ -59,9 +59,39 @@ bool readRect(lua_State *L, int index, cv::Rect &out) {
     return out.width > 0 && out.height > 0;
 }
 
+/** 讀出 `colors = { {dx, dy, 0xRRGGBB}, ... }`；第一個點是基準點，位移必須是 0, 0。 */
+std::vector<ColorPoint> readColors(lua_State *L, int index) {
+    std::vector<ColorPoint> points;
+    auto count = static_cast<int>(lua_rawlen(L, index));
+    if (count == 0) luaL_error(L, "vision request `colors` needs at least one {dx, dy, color} point");
+    for (int i = 1; i <= count; i++) {
+        lua_rawgeti(L, index, i);
+        if (!lua_istable(L, -1)) luaL_error(L, "vision request `colors[%d]` must be a {dx, dy, color} table", i);
+        lua_Integer values[3];
+        for (int k = 0; k < 3; k++) {
+            lua_rawgeti(L, -1, k + 1);
+            int isInteger = 0;
+            values[k] = lua_tointegerx(L, -1, &isInteger);
+            if (!isInteger) luaL_error(L, "vision request `colors[%d]` must be {dx, dy, color} with three integers", i);
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        if (values[2] < 0 || values[2] > 0xFFFFFF) {
+            luaL_error(L, "vision request `colors[%d]` color must be 0xRRGGBB (0 to 0xFFFFFF)", i);
+        }
+        if (i == 1 && (values[0] != 0 || values[1] != 0)) {
+            luaL_error(L, "vision request `colors[1]` is the base point and must have dx = 0, dy = 0");
+        }
+        points.push_back({static_cast<int>(values[0]), static_cast<int>(values[1]),
+                          static_cast<uint32_t>(values[2])});
+    }
+    return points;
+}
+
 /**
  * 讀出一個 vision request。接受完整的 table，或只給圖片路徑的字串簡寫。
- * 路徑相對腳本資料夾解析。`image` 與 `text` 擇一；`scale`/`gray` 只用於模板。
+ * 路徑相對腳本資料夾解析。`image`、`text`、`colors` 三擇一；`scale`/`gray` 只用於模板，`exact` 只用於
+ * 文字，`tolerance` 只用於找色，找色不吃 `threshold`。
  */
 VisionRequest readRequest(lua_State *L, int index, ScriptRuntime *runtime) {
     VisionRequest request;
@@ -83,19 +113,40 @@ VisionRequest readRequest(lua_State *L, int index, ScriptRuntime *runtime) {
     if (hasText) request.text = lua_tostring(L, -1);
     lua_pop(L, 1);
 
-    if (hasImage == hasText) {
-        luaL_error(L, "vision request needs exactly one of `image` (a path relative to the script) or `text`");
+    lua_getfield(L, index, "colors");
+    bool hasColors = !lua_isnil(L, -1);
+    if (hasColors) {
+        if (!lua_istable(L, -1)) luaL_error(L, "vision request `colors` must be a table of {dx, dy, color} points");
+        request.colors = readColors(L, lua_gettop(L));
+    }
+    lua_pop(L, 1);
+
+    if (int(hasImage) + int(hasText) + int(hasColors) != 1) {
+        luaL_error(L, "vision request needs exactly one of `image` (a path relative to the script), `text` or `colors`");
     }
     if (hasText && request.text.empty()) {
         luaL_error(L, "vision request `text` must not be empty");
     }
 
     lua_getfield(L, index, "threshold");
+    if (!lua_isnil(L, -1) && hasColors) luaL_error(L, "`threshold` does not apply to colors requests; use `tolerance`");
     if (lua_isnumber(L, -1)) request.threshold = lua_tonumber(L, -1);
     lua_pop(L, 1);
 
+    lua_getfield(L, index, "tolerance");
+    if (!lua_isnil(L, -1)) {
+        if (!hasColors) luaL_error(L, "`tolerance` only applies to colors requests");
+        int isInteger = 0;
+        lua_Integer tolerance = lua_tointegerx(L, -1, &isInteger);
+        if (!isInteger || tolerance < 0 || tolerance > 255) {
+            luaL_error(L, "vision request `tolerance` must be an integer from 0 to 255");
+        }
+        request.tolerance = static_cast<int>(tolerance);
+    }
+    lua_pop(L, 1);
+
     lua_getfield(L, index, "scale");
-    if (!lua_isnil(L, -1) && hasText) luaL_error(L, "`scale` only applies to image requests");
+    if (!lua_isnil(L, -1) && !hasImage) luaL_error(L, "`scale` only applies to image requests");
     if (lua_isnumber(L, -1)) {
         double scale = lua_tonumber(L, -1);
         if (scale > 0.0 && scale <= 1.0) request.scale = scale;
@@ -103,12 +154,12 @@ VisionRequest readRequest(lua_State *L, int index, ScriptRuntime *runtime) {
     lua_pop(L, 1);
 
     lua_getfield(L, index, "gray");
-    if (!lua_isnil(L, -1) && hasText) luaL_error(L, "`gray` only applies to image requests");
+    if (!lua_isnil(L, -1) && !hasImage) luaL_error(L, "`gray` only applies to image requests");
     if (lua_isboolean(L, -1)) request.gray = lua_toboolean(L, -1);
     lua_pop(L, 1);
 
     lua_getfield(L, index, "exact");
-    if (!lua_isnil(L, -1) && hasImage) luaL_error(L, "`exact` only applies to text requests");
+    if (!lua_isnil(L, -1) && !hasText) luaL_error(L, "`exact` only applies to text requests");
     if (lua_isboolean(L, -1)) request.exact = lua_toboolean(L, -1);
     lua_pop(L, 1);
 
@@ -164,7 +215,10 @@ void reportHits(ScriptRuntime *runtime, const std::vector<VisionRequest> &reques
     for (size_t i = 0; i < hits.size(); i++) {
         const VisionHit &hit = hits[i];
         if (i > 0) out << ',';
-        const std::string &name = requests[i].isText() ? "text:" + requests[i].text : requests[i].imagePath;
+        const VisionRequest &request = requests[i];
+        const std::string name = request.isText() ? "text:" + request.text
+                : request.isColors() ? "colors:" + std::to_string(request.colors.size())
+                : request.imagePath;
         out << "{\"name\":" << jsonString(name)
             << ",\"found\":" << (hit.found ? "true" : "false")
             << ",\"x\":" << hit.x << ",\"y\":" << hit.y
@@ -521,6 +575,26 @@ std::vector<OcrLine> readText(lua_State *L, ScriptRuntime *runtime, int roiIndex
     return lines;
 }
 
+/** 最新影格在 (x, y) 的顏色，`0xRRGGBB`；座標超出畫面拋錯，沒有影格回傳 nil。 */
+int lua_vision_pixel(lua_State *L) {
+    ScriptRuntime *runtime = self(L);
+    auto x = luaL_checkinteger(L, 1);
+    auto y = luaL_checkinteger(L, 2);
+    int width = 0, height = 0;
+    runtime->vision().logicalSize(width, height);
+    luaL_argcheck(L, x >= 0 && x < width, 1, "x is outside the screen");
+    luaL_argcheck(L, y >= 0 && y < height, 2, "y is outside the screen");
+    requireVision(L, runtime);
+
+    uint32_t rgb = 0;
+    if (!runtime->vision().pixel(static_cast<int>(x), static_cast<int>(y), rgb)) {
+        lua_pushnil(L);
+    } else {
+        lua_pushinteger(L, rgb);
+    }
+    return 1;
+}
+
 int lua_vision_read(lua_State *L) {
     ScriptRuntime *runtime = self(L);
     std::vector<OcrLine> lines = readText(L, runtime, 1, true, false);
@@ -872,6 +946,7 @@ const luaL_Reg kVision[] = {
         {"find",     lua_vision_find},
         {"find_any", lua_vision_find_any},
         {"find_all", lua_vision_find_all},
+        {"pixel",    lua_vision_pixel},
         {"read",     lua_vision_read},
         {"read_lines", lua_vision_read_lines},
         {"wait",     lua_vision_wait},

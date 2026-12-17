@@ -3,6 +3,7 @@
 
 #include <opencv2/core.hpp>
 #include <array>
+#include <cstdint>
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -13,13 +14,24 @@
 class Ocr;
 struct OcrLine;
 
+/** 找色請求的一個點：相對基準點（第一個點）的位移與 `0xRRGGBB` 顏色。 */
+struct ColorPoint {
+    int dx = 0;
+    int dy = 0;
+    uint32_t rgb = 0;
+};
+
 /**
- * 一個要找的目標：模板圖片（[imagePath]）或文字（[text]），兩者擇一。`roi` 用**邏輯空間**座標
- * （腳本看到的那個），影格本身就是邏輯空間。
+ * 一個要找的目標：模板圖片（[imagePath]）、文字（[text]）或多點顏色（[colors]），三者擇一。`roi` 用
+ * **邏輯空間**座標（腳本看到的那個），影格本身就是邏輯空間。
  */
 struct VisionRequest {
-    std::string imagePath;      // 絕對路徑；文字請求為空
-    std::string text;           // 要找的文字；模板請求為空
+    std::string imagePath;      // 絕對路徑；文字、找色請求為空
+    std::string text;           // 要找的文字；模板、找色請求為空
+    /** 第一個點是基準點，位移固定為 0, 0；模板、文字請求為空。 */
+    std::vector<ColorPoint> colors;
+    /** 找色時每個通道允許的最大差（0–255）。 */
+    int tolerance = 16;
     bool exact = false;         // 文字與整行比對，而不是找子字串（見 TextMatch.h）
     /** 模板是比對分數的下限，文字是 Levenshtein 相似度的下限。 */
     double threshold = 0.8;
@@ -29,6 +41,7 @@ struct VisionRequest {
     cv::Rect roi;               // 邏輯空間
 
     bool isText() const { return !text.empty(); }
+    bool isColors() const { return !colors.empty(); }
 };
 
 /** 命中的位置。**全部都是邏輯空間座標**——可以直接餵給 input.tap。 */
@@ -37,7 +50,10 @@ struct VisionHit {
     double x = 0, y = 0;        // 左上角
     double w = 0, h = 0;
     double cx = 0, cy = 0;      // 中心點
-    /** 模板是比對分數，文字是相似度——都是 `threshold` 比較的那個值。 */
+    /**
+     * 模板是比對分數，文字是相似度——都是 `threshold` 比較的那個值。找色是 1 減去最差那個點的最大
+     * 通道差除以 255。
+     */
     double confidence = 0;
     /** 文字請求命中的那一整行的辨識結果。 */
     std::string text;
@@ -107,6 +123,12 @@ public:
     void unpinFrame();
     bool isFramePinned() const { return framePinned; }
 
+    /**
+     * 最新影格（固定影格時是那一張）在邏輯座標 ([x], [y]) 的顏色寫進 [rgb]（`0xRRGGBB`）。只讀一個像素，
+     * 不複製影格。@return 沒有影格或座標超出影格時 false。
+     */
+    bool pixel(int x, int y, uint32_t &rgb);
+
     /** 喚醒所有等待者並讓後續等待立刻返回（停止腳本時呼叫）。 */
     void shutdown();
 
@@ -122,6 +144,16 @@ private:
 
     /** 最新影格的複本（固定影格時是那一張）；沒有影格時為空。 */
     cv::Mat snapshot();
+
+    /**
+     * 最新影格中 [area] 的複本（固定影格時直接切那一張，不複製），[area] 會先與影格邊界取交集；
+     * [origin] 收到它在影格中的左上角。沒有影格時為空。
+     */
+    cv::Mat snapshotArea(bool hasArea, const cv::Rect &area, cv::Point &origin);
+
+    /** 找色請求在 [area]（影格座標，左上角為 [origin]）內的所有命中，依 confidence 由高到低，至多 [limit] 個。 */
+    std::vector<VisionHit> matchColors(const VisionRequest &request, const cv::Mat &area, cv::Point origin,
+                                       size_t limit) const;
 
     /** 每個 request 的所有命中，各自依 confidence 由高到低，至多 [limit] 個。 */
     std::vector<std::vector<VisionHit>> matchEach(const std::vector<VisionRequest> &requests, Ocr *ocr,

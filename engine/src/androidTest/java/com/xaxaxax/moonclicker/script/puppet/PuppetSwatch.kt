@@ -1,0 +1,32 @@
+package com.xaxaxax.moonclicker.script.puppet
+
+import android.graphics.Canvas
+import android.graphics.Paint
+
+/**
+ * 找色測試的圖樣：三個實心色塊排成 L 形——基準色在左上，右邊與下面各一塊。實心、不反鋸齒，
+ * 每個像素都是 [COLORS] 裡的值，找色比的就是它們。
+ */
+internal object PuppetSwatch {
+    const val CELL = 20
+    const val SIZE = CELL * 2
+
+    /** 左上、右上、左下三塊的 `0xRRGGBB`。 */
+    val COLORS = intArrayOf(0xE53935, 0x43A047, 0x1E88E5)
+
+    /** 每塊相對圖樣左上角的位置。 */
+    private val CELLS = listOf(0 to 0, CELL to 0, 0 to CELL)
+
+    private val paint = Paint().apply { isAntiAlias = false }
+
+    fun draw(canvas: Canvas, left: Int, top: Int) {
+        CELLS.forEachIndexed { i, (dx, dy) ->
+            paint.color = COLORS[i] or 0xFF000000.toInt()
+            canvas.drawRect(
+                (left + dx).toFloat(), (top + dy).toFloat(),
+                (left + dx + CELL).toFloat(), (top + dy + CELL).toFloat(),
+                paint,
+            )
+        }
+    }
+}
