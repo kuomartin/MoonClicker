@@ -4,7 +4,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.xaxaxax.moonclicker.core.AppSettings
+import com.xaxaxax.moonclicker.core.OcrManager
+import com.xaxaxax.moonclicker.di.CoreModule
 import com.xaxaxax.moonclicker.notification.ScriptStatusNotifier
+import com.xaxaxax.moonclicker.script.ReplManager
 import com.xaxaxax.moonclicker.script.ScriptSession
 import com.xaxaxax.moonclicker.script.ScriptStore
 import com.xaxaxax.moonclicker.shizuku.ShizukuManager
@@ -27,26 +30,32 @@ import org.junit.runner.RunWith
  * 解出來的那個位址，而不是測 127.0.0.1，且用短逾時讓「卡死」直接變成測試失敗，
  * 不是把 CI 一起卡住。
  *
- * 不測 loopback：server 現在刻意只 bind 在裝置實際的 WiFi IPv4（見 [WorkbenchServer]），
- * 不再監聽 0.0.0.0，127.0.0.1 連不上是預期行為，不是這裡要守的東西——沒有任何功能依賴
- * 從裝置自己連自己的 workbench server。
+ * 不測 loopback：server 監聽 0.0.0.0（為了讓模擬器經 adb forward 從 127.0.0.1 連入），
+ * loopback 走純 IPv4，測了也守不住上面這個回歸。
  */
 @RunWith(AndroidJUnit4::class)
 @LargeTest
 class WorkbenchServerConnectivityTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val shizukuManager = ShizukuManager(context)
+    private val appSettings = AppSettings(context)
+    private val ocrManager = OcrManager(CoreModule.provideOcrPackInstaller(context), appSettings)
+    private val scriptStore = ScriptStore(context)
+    private val notifier = ScriptStatusNotifier(context)
     private val server = WorkbenchServer(
-        scriptStore = ScriptStore(context),
+        scriptStore = scriptStore,
         scriptSession = ScriptSession(
             context = context,
             shizukuManager = shizukuManager,
-            notifier = ScriptStatusNotifier(context),
-            settings = AppSettings(context),
+            notifier = notifier,
+            settings = appSettings,
+            ocrManager = ocrManager,
         ),
         shizukuManager = shizukuManager,
         thumbnailCache = DisplayThumbnailCache(context),
-        appSettings = AppSettings(context),
+        appSettings = appSettings,
+        ocrManager = ocrManager,
+        replManager = ReplManager(context, shizukuManager, scriptStore, notifier, ocrManager),
         authStore = WorkbenchAuthStore(context),
     )
 
