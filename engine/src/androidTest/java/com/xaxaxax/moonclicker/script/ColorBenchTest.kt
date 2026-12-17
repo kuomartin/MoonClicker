@@ -1,8 +1,5 @@
 package com.xaxaxax.moonclicker.script
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.xaxaxax.moonclicker.engine.state.EngineRunState
@@ -13,7 +10,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.ByteArrayOutputStream
 
 /**
  * #239 的效能比較（spike/vision-colors-bench，不進 master）：vision.pixel、colors 請求、模板。
@@ -33,7 +29,7 @@ class ColorBenchTest {
         val s = PuppetRecorder.current.swatchRects.first()
 
         val outcome = LuaScriptRunner(service = env.service, displayId = displayId, hasVision = true).use {
-            it.run(main = script(s.left, s.top), assets = mapOf("swatch.png" to swatchPng()), timeoutMs = 600_000)
+            it.run(main = script(s.left, s.top), assets = mapOf("swatch.png" to PuppetSwatch.png()), timeoutMs = 600_000)
         }
         assertEquals(outcome.runState.toString(), EngineRunState.Finished, outcome.runState)
         outcome.data.toSortedMap().forEach { (k, v) -> Log.i(TAG, "$k = $v") }
@@ -127,17 +123,6 @@ class ColorBenchTest {
             return true
         end)
     """.trimIndent()
-
-    /** 與畫面上的色塊一模一樣：右下沒有色塊的那格是 puppet 的背景色。 */
-    private fun swatchPng(): ByteArray {
-        val bitmap = Bitmap.createBitmap(PuppetSwatch.SIZE, PuppetSwatch.SIZE, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.DKGRAY)
-        PuppetSwatch.draw(canvas, 0, 0)
-        val out = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-        return out.toByteArray()
-    }
 
     private companion object {
         const val TAG = "ColorBench"
