@@ -24,7 +24,8 @@ end
 -- YouTube 可能停在上次的任何一頁，所以不去找畫面上的搜尋按鈕，而是送搜尋鍵（KEYCODE_SEARCH），
 -- 在哪一頁都會打開搜尋。冷啟動時按鍵可能在畫面出來前就送到而被忽略，所以等不到搜尋框就再按一次。
 local KEYCODE_SEARCH = 84
-app.launch("com.google.android.youtube")
+-- 沒裝或被停用時 app.launch 回 false；不先檢查的話，後面會等不到搜尋框而誤報成「打不開搜尋」。
+if not app.launch("com.google.android.youtube") then fail("YouTube 沒有安裝或已停用") end
 local field
 for _ = 1, 5 do
     input.key(KEYCODE_SEARCH)

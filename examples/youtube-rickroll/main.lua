@@ -21,7 +21,8 @@ end
 -- 搜尋框只看頂端左半部：右半部可能被上次留下的縮小播放器蓋住。
 local KEYCODE_SEARCH = 84
 local search_bar = { 0, 0, W // 2, H // 8 }
-app.launch("com.google.android.youtube")
+-- 沒裝或被停用時 app.launch 回 false；不先檢查的話，後面會等不到搜尋框而誤報成「打不開搜尋」。
+if not app.launch("com.google.android.youtube") then fail("YouTube 沒有安裝或已停用") end
 local field
 for _ = 1, 5 do
     input.key(KEYCODE_SEARCH)
