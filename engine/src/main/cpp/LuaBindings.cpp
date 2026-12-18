@@ -154,7 +154,10 @@ void readTextKind(lua_State *L, int index, VisionRequest &request) {
     if (request.text.empty()) luaL_error(L, "vision request `text` must not be empty");
 }
 
-/** `colors = { {dx, dy, 0xRRGGBB}, ..., max_diff = 16 }`；第一個點是基準點，位移必須是 0, 0。 */
+/**
+ * `colors = { {x, y, 0xRRGGBB}, ..., max_diff = 16 }`。只有點與點的相對位置有意義，座標可以直接照抄
+ * 截圖上的位置；讀完後換算成相對第一個點的位移，搜尋從第一個點開始。
+ */
 void readColorsKind(lua_State *L, int index, VisionRequest &request) {
     if (!lua_istable(L, index)) luaL_error(L, "vision request `colors` must be a table of {dx, dy, color} points");
     auto count = static_cast<int>(lua_rawlen(L, index));
@@ -175,11 +178,13 @@ void readColorsKind(lua_State *L, int index, VisionRequest &request) {
         if (values[2] < 0 || values[2] > 0xFFFFFF) {
             luaL_error(L, "vision request `colors[%d]` color must be 0xRRGGBB (0 to 0xFFFFFF)", i);
         }
-        if (i == 1 && (values[0] != 0 || values[1] != 0)) {
-            luaL_error(L, "vision request `colors[1]` is the base point and must have dx = 0, dy = 0");
-        }
         request.colors.push_back({static_cast<int>(values[0]), static_cast<int>(values[1]),
                                   static_cast<uint32_t>(values[2])});
+    }
+    const ColorPoint base = request.colors[0];
+    for (ColorPoint &point: request.colors) {
+        point.dx -= base.dx;
+        point.dy -= base.dy;
     }
     request.maxDiff = optIntField(L, index, "max_diff", "colors", 0, 255, request.maxDiff);
 }

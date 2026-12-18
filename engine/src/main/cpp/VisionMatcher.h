@@ -14,7 +14,7 @@
 class Ocr;
 struct OcrLine;
 
-/** 找色請求的一個點：相對基準點（第一個點）的位移與 `0xRRGGBB` 顏色。 */
+/** 找色請求的一個點：相對第一個點的位移與 `0xRRGGBB` 顏色。 */
 struct ColorPoint {
     int dx = 0;
     int dy = 0;
@@ -28,7 +28,7 @@ struct ColorPoint {
 struct VisionRequest {
     std::string imagePath;      // 絕對路徑；文字、找色請求為空
     std::string text;           // 要找的文字；模板、找色請求為空
-    /** 第一個點是基準點，位移固定為 0, 0；模板、文字請求為空。 */
+    /** 第一個點的位移是 0, 0，搜尋從它開始；模板、文字請求為空。 */
     std::vector<ColorPoint> colors;
     // 門檻用各種類自己的單位（ADR-0022），只有該種類會讀。
     double minScore = 0.8;      // 模板：TM_CCOEFF_NORMED 分數的下限

@@ -168,7 +168,7 @@ std::vector<VisionHit> VisionMatcher::matchColors(const VisionRequest &request, 
         maxDy = std::max(maxDy, point.dy);
     }
 
-    // 所有點都要落在 roi（與影格、複本）內：基準點可以出現的範圍是 roi 往內縮掉其他點的位移。
+    // 所有點都要落在 roi（與影格、複本）內：第一個點可以出現的範圍是 roi 往內縮掉其他點的位移。
     cv::Rect bounds(origin, area.size());
     cv::Rect roi = request.hasRoi ? (request.roi & bounds) : bounds;
     int x0 = roi.x - minDx, x1 = roi.x + roi.width - 1 - maxDx;

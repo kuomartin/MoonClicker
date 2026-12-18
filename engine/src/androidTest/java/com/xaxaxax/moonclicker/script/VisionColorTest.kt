@@ -95,6 +95,36 @@ class VisionColorTest {
         assertEquals(false, outcome.data["beyond"])
     }
 
+    /**
+     * 照抄畫面座標寫的點，而且第一個點不在左上角：只有相對位置有意義，命中的是圖樣實際所在的位置，
+     * 與寫下的座標無關——圖樣在 [PuppetSwatch] 的第二組也照樣找得到。
+     */
+    @Test
+    fun points_written_in_screen_coordinates_match_by_relative_position_only() {
+        val (displayId, swatch) = stageWithSwatches()
+        val second = PuppetRecorder.current.swatchRects[1]
+        val (base, right, below) = PuppetSwatch.COLORS.map { "0x%06X".format(it) }
+        val cell = PuppetSwatch.CELL
+        // 從右上塊開始寫，座標是第一組圖樣在畫面上的位置。
+        val points = "{ {${swatch.left + cell}, ${swatch.top}, $right}, {${swatch.left}, ${swatch.top}, $base}, " +
+                "{${swatch.left}, ${swatch.top + cell}, $below} }"
+
+        val outcome = env.runScript(
+            displayId,
+            """
+            local hit = vision.find({ colors = $points, roi = ${roiAround(second)} })
+            data.set("found", hit ~= nil)
+            if hit then data.set("x", hit.x); data.set("y", hit.y) end
+            """.trimIndent(),
+        )
+
+        assertEquals(EngineRunState.Finished, outcome.runState)
+        assertEquals("no hit; last match = ${outcome.lastVisionResult}", true, outcome.data["found"])
+        val x = (outcome.data["x"] as Number).toInt()
+        val y = (outcome.data["y"] as Number).toInt()
+        assertTrue("hit at ($x, $y), second swatch drawn at $second", abs(x - second.left) <= 1 && abs(y - second.top) <= 1)
+    }
+
     @Test
     fun a_roi_that_leaves_out_one_point_does_not_match() {
         val (displayId, swatch) = stageWithSwatches()
