@@ -36,7 +36,8 @@ data class VisionResult(
     val height: Double,
     val centerX: Double,
     val centerY: Double,
-    val confidence: Double,
+    /** 0–1、越大越像（ADR-0022）。 */
+    val score: Double,
 )
 
 data class EngineState(

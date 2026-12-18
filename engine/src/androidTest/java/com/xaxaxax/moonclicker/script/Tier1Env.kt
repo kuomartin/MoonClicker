@@ -228,7 +228,7 @@ class Tier1Env(
      * distributor 只在有新影格時才送（#164），畫面靜止時不會再收到相同的影格，後者才是常見的結束條件。
      *
      * 量影格而不是聽版面回報：旋轉動畫期間 `contentSize` 已是新方向，緩衝區裡卻還是轉到
-     * 一半的舊內容，`vision` 會以 confidence 1.0 命中過渡位置。這一個條件同時涵蓋啟動動畫、
+     * 一半的舊內容，`vision` 會以 score 1.0 命中過渡位置。這一個條件同時涵蓋啟動動畫、
      * 旋轉動畫與 splash 收起來。見 docs/virtual-display-pitfalls.md。
      */
     fun awaitSettled(displayId: Int, stableFrames: Int = 8, timeoutMs: Long = 8_000) {
@@ -255,7 +255,7 @@ class Tier1Env(
      * 建顯示器 → 啟動 puppet → 轉向 → 等轉場結束。
      *
      * 只看影格不夠：轉場開始前畫面會先靜止一段，[awaitSettled] 在那時就成立，之後整個畫面
-     * 才水平滑入，vision 會以 confidence 1.0 比中平移過的位置。轉場期間注入的觸控座標也帶著
+     * 才水平滑入，vision 會以 score 1.0 比中平移過的位置。轉場期間注入的觸控座標也帶著
      * 位移，所以「點下去落在標記裡」才是轉場結束的訊號。
      */
     fun stage(orientation: Orientation = Orientation.PORTRAIT): Int {

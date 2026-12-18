@@ -62,10 +62,10 @@ input.tap(video.cx, video.cy)
 -- 「略過」按鈕要整行比對：倒數「您可以在 5 秒後略過廣告前往影片」與廣告本身的文字也可能含「略過」。
 -- 略過按鈕與廣告標記放在同一次 find_any，播放器只辨識一次。
 local AD_SIGNS = {
-    { text = "略過", exact = true, roi = PLAYER },
-    { text = "Skip", exact = true, roi = PLAYER },
-    { text = "Skip ad", exact = true, roi = PLAYER },
-    { text = "Skip ads", exact = true, roi = PLAYER },
+    { text = { "略過", exact = true }, roi = PLAYER },
+    { text = { "Skip", exact = true }, roi = PLAYER },
+    { text = { "Skip ad", exact = true }, roi = PLAYER },
+    { text = { "Skip ads", exact = true }, roi = PLAYER },
     { text = "贊助商廣告", roi = PLAYER },
     { text = "Sponsored", roi = PLAYER },
 }

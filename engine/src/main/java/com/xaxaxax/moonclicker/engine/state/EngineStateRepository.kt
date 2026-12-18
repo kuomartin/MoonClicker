@@ -47,7 +47,7 @@ internal class EngineStateRepository(scriptId: String) {
                         height = o.getDouble("height"),
                         centerX = o.getDouble("cx"),
                         centerY = o.getDouble("cy"),
-                        confidence = o.getDouble("confidence"),
+                        score = o.getDouble("score"),
                     )
                 )
             }

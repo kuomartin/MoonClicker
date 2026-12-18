@@ -7,6 +7,10 @@
 struct TextMatch {
     /** 1 − 編輯距離/分母，0～1；子字串比對的分母是目標長度，整行比對是兩者較長者。 */
     double similarity = 0;
+    /** 編輯距離（錯字數）。 */
+    int errors = 0;
+    /** 目標正規化後的字數。 */
+    int targetLength = 0;
     /** 對上的範圍 [start, end)，以行的 codepoint 索引表示（未正規化前的索引，含空白）。 */
     int start = 0;
     int end = 0;

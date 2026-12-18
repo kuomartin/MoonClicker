@@ -60,57 +60,187 @@ bool readRect(lua_State *L, int index, cv::Rect &out) {
 }
 
 /**
- * 讀出一個 vision request。接受完整的 table，或只給圖片路徑的字串簡寫。
- * 路徑相對腳本資料夾解析。`image` 與 `text` 擇一；`scale`/`gray` 只用於模板。
+ * 確認 [index] 的 table 只有 [allowed] 裡的字串鍵，以及 [arrayLength] 以內的整數鍵；其他鍵報錯，
+ * 拼錯的選項才不會被靜默忽略。[what] 是錯誤訊息裡的名稱。
+ */
+void checkKeys(lua_State *L, int index, const char *what, std::initializer_list<const char *> allowed,
+               lua_Integer arrayLength = 0) {
+    index = lua_absindex(L, index);
+    lua_pushnil(L);
+    while (lua_next(L, index) != 0) {
+        lua_pop(L, 1);  // 值
+        if (lua_type(L, -1) == LUA_TSTRING) {
+            const char *key = lua_tostring(L, -1);
+            bool known = std::any_of(allowed.begin(), allowed.end(),
+                                     [&](const char *name) { return std::strcmp(name, key) == 0; });
+            if (!known) luaL_error(L, "%s has no option `%s`", what, key);
+        } else if (!lua_isinteger(L, -1) || lua_tointeger(L, -1) < 1 || lua_tointeger(L, -1) > arrayLength) {
+            luaL_error(L, "%s has an unexpected entry", what);
+        }
+    }
+}
+
+/** 讀出 [index] 欄位 [name] 的整數，介於 [min]～[max]；沒給回傳 [fallback]。 */
+int optIntField(lua_State *L, int index, const char *name, const char *what, int min, int max, int fallback) {
+    lua_getfield(L, index, name);
+    int value = fallback;
+    if (!lua_isnil(L, -1)) {
+        int isInteger = 0;
+        lua_Integer v = lua_tointegerx(L, -1, &isInteger);
+        if (!isInteger || v < min || v > max) luaL_error(L, "%s.%s must be an integer from %d to %d", what, name, min, max);
+        value = static_cast<int>(v);
+    }
+    lua_pop(L, 1);
+    return value;
+}
+
+/** 讀出 [index] 欄位 [name] 的布林；沒給回傳 false。 */
+bool optBoolField(lua_State *L, int index, const char *name, const char *what) {
+    lua_getfield(L, index, name);
+    if (!lua_isnil(L, -1) && !lua_isboolean(L, -1)) luaL_error(L, "%s.%s must be true or false", what, name);
+    bool value = lua_toboolean(L, -1);
+    lua_pop(L, 1);
+    return value;
+}
+
+/** `image = "a.png"` 或 `image = { path = "a.png", min_score = 0.8, gray = true, scale = 0.5 }`。 */
+void readImageKind(lua_State *L, int index, ScriptRuntime *runtime, VisionRequest &request) {
+    if (lua_type(L, index) == LUA_TSTRING) {
+        request.imagePath = runtime->vision().resolvePath(lua_tostring(L, index));
+        return;
+    }
+    if (!lua_istable(L, index)) luaL_error(L, "vision request `image` must be a path or a { path = ... } table");
+    checkKeys(L, index, "image", {"path", "min_score", "gray", "scale"});
+
+    lua_getfield(L, index, "path");
+    if (lua_type(L, -1) != LUA_TSTRING) luaL_error(L, "image.path must be a path relative to the script");
+    request.imagePath = runtime->vision().resolvePath(lua_tostring(L, -1));
+    lua_pop(L, 1);
+
+    lua_getfield(L, index, "min_score");
+    if (!lua_isnil(L, -1)) {
+        if (!lua_isnumber(L, -1)) luaL_error(L, "image.min_score must be a number from 0 to 1");
+        request.minScore = lua_tonumber(L, -1);
+        if (request.minScore < 0.0 || request.minScore > 1.0) luaL_error(L, "image.min_score must be a number from 0 to 1");
+    }
+    lua_pop(L, 1);
+
+    lua_getfield(L, index, "scale");
+    if (!lua_isnil(L, -1)) {
+        double scale = lua_tonumber(L, -1);
+        if (!lua_isnumber(L, -1) || scale <= 0.0 || scale > 1.0) luaL_error(L, "image.scale must be greater than 0 and at most 1");
+        request.scale = scale;
+    }
+    lua_pop(L, 1);
+
+    request.gray = optBoolField(L, index, "gray", "image");
+}
+
+/** `text = "開始"` 或 `text = { "開始", max_errors = 1, exact = true }`。 */
+void readTextKind(lua_State *L, int index, VisionRequest &request) {
+    if (lua_type(L, index) == LUA_TSTRING) {
+        request.text = lua_tostring(L, index);
+    } else if (lua_istable(L, index)) {
+        checkKeys(L, index, "text", {"max_errors", "exact"}, 1);
+        lua_rawgeti(L, index, 1);
+        if (lua_type(L, -1) != LUA_TSTRING) luaL_error(L, "text needs the text to find as its first entry: { \"OK\", ... }");
+        request.text = lua_tostring(L, -1);
+        lua_pop(L, 1);
+        request.maxErrors = optIntField(L, index, "max_errors", "text", 0, 1000, -1);
+        request.exact = optBoolField(L, index, "exact", "text");
+    } else {
+        luaL_error(L, "vision request `text` must be a string or a { \"...\", ... } table");
+    }
+    if (request.text.empty()) luaL_error(L, "vision request `text` must not be empty");
+}
+
+/**
+ * `colors = { {x, y, 0xRRGGBB}, ..., max_diff = 16 }`。只有點與點的相對位置有意義，座標可以直接照抄
+ * 截圖上的位置；讀完後換算成相對第一個點的位移，搜尋從第一個點開始。
+ */
+void readColorsKind(lua_State *L, int index, VisionRequest &request) {
+    if (!lua_istable(L, index)) luaL_error(L, "vision request `colors` must be a table of {dx, dy, color} points");
+    auto count = static_cast<int>(lua_rawlen(L, index));
+    if (count == 0) luaL_error(L, "vision request `colors` needs at least one {dx, dy, color} point");
+    checkKeys(L, index, "colors", {"max_diff"}, count);
+    for (int i = 1; i <= count; i++) {
+        lua_rawgeti(L, index, i);
+        if (!lua_istable(L, -1)) luaL_error(L, "vision request `colors[%d]` must be a {dx, dy, color} table", i);
+        lua_Integer values[3];
+        for (int k = 0; k < 3; k++) {
+            lua_rawgeti(L, -1, k + 1);
+            int isInteger = 0;
+            values[k] = lua_tointegerx(L, -1, &isInteger);
+            if (!isInteger) luaL_error(L, "vision request `colors[%d]` must be {dx, dy, color} with three integers", i);
+            lua_pop(L, 1);
+        }
+        lua_pop(L, 1);
+        if (values[2] < 0 || values[2] > 0xFFFFFF) {
+            luaL_error(L, "vision request `colors[%d]` color must be 0xRRGGBB (0 to 0xFFFFFF)", i);
+        }
+        request.colors.push_back({static_cast<int>(values[0]), static_cast<int>(values[1]),
+                                  static_cast<uint32_t>(values[2])});
+    }
+    const ColorPoint base = request.colors[0];
+    for (ColorPoint &point: request.colors) {
+        point.dx -= base.dx;
+        point.dy -= base.dy;
+    }
+    request.maxDiff = optIntField(L, index, "max_diff", "colors", 0, 255, request.maxDiff);
+}
+
+/**
+ * 讀出一個 vision request（ADR-0022）。最上層只有種類鍵（`image`、`text`、`colors` 三擇一）與 `roi`；
+ * 門檻與其他種類專用的選項放在種類鍵的值裡。字串簡寫視為 `image`，路徑相對腳本資料夾解析。
  */
 VisionRequest readRequest(lua_State *L, int index, ScriptRuntime *runtime) {
     VisionRequest request;
 
-    if (lua_isstring(L, index)) {
+    if (lua_type(L, index) == LUA_TSTRING) {
         request.imagePath = runtime->vision().resolvePath(lua_tostring(L, index));
         return request;
     }
 
     luaL_checktype(L, index, LUA_TTABLE);
+    index = lua_absindex(L, index);
 
+    // 舊寫法放在最上層的選項：指出現在該放哪裡，而不是只說不認得。
+    for (const char *moved: {"threshold", "min_score", "max_errors", "max_diff", "tolerance", "gray", "scale", "exact"}) {
+        lua_getfield(L, index, moved);
+        bool present = !lua_isnil(L, -1);
+        lua_pop(L, 1);
+        if (present) {
+            luaL_error(L, "vision request `%s` belongs inside the request kind: { image = { path = ..., min_score, gray, "
+                          "scale } }, { text = { \"...\", max_errors, exact } } or { colors = { ..., max_diff } }", moved);
+        }
+    }
+    checkKeys(L, index, "vision request", {"image", "text", "colors", "roi"});
+
+    int kinds = 0;
     lua_getfield(L, index, "image");
-    bool hasImage = lua_isstring(L, -1);
-    if (hasImage) request.imagePath = runtime->vision().resolvePath(lua_tostring(L, -1));
+    if (!lua_isnil(L, -1)) {
+        kinds++;
+        readImageKind(L, lua_gettop(L), runtime, request);
+    }
     lua_pop(L, 1);
 
     lua_getfield(L, index, "text");
-    bool hasText = lua_isstring(L, -1);
-    if (hasText) request.text = lua_tostring(L, -1);
-    lua_pop(L, 1);
-
-    if (hasImage == hasText) {
-        luaL_error(L, "vision request needs exactly one of `image` (a path relative to the script) or `text`");
-    }
-    if (hasText && request.text.empty()) {
-        luaL_error(L, "vision request `text` must not be empty");
-    }
-
-    lua_getfield(L, index, "threshold");
-    if (lua_isnumber(L, -1)) request.threshold = lua_tonumber(L, -1);
-    lua_pop(L, 1);
-
-    lua_getfield(L, index, "scale");
-    if (!lua_isnil(L, -1) && hasText) luaL_error(L, "`scale` only applies to image requests");
-    if (lua_isnumber(L, -1)) {
-        double scale = lua_tonumber(L, -1);
-        if (scale > 0.0 && scale <= 1.0) request.scale = scale;
+    if (!lua_isnil(L, -1)) {
+        kinds++;
+        readTextKind(L, lua_gettop(L), request);
     }
     lua_pop(L, 1);
 
-    lua_getfield(L, index, "gray");
-    if (!lua_isnil(L, -1) && hasText) luaL_error(L, "`gray` only applies to image requests");
-    if (lua_isboolean(L, -1)) request.gray = lua_toboolean(L, -1);
+    lua_getfield(L, index, "colors");
+    if (!lua_isnil(L, -1)) {
+        kinds++;
+        readColorsKind(L, lua_gettop(L), request);
+    }
     lua_pop(L, 1);
 
-    lua_getfield(L, index, "exact");
-    if (!lua_isnil(L, -1) && hasImage) luaL_error(L, "`exact` only applies to text requests");
-    if (lua_isboolean(L, -1)) request.exact = lua_toboolean(L, -1);
-    lua_pop(L, 1);
+    if (kinds != 1) {
+        luaL_error(L, "vision request needs exactly one of `image` (a path relative to the script), `text` or `colors`");
+    }
 
     lua_getfield(L, index, "roi");
     request.hasRoi = readRect(L, lua_gettop(L), request.roi);
@@ -131,7 +261,15 @@ void pushHit(lua_State *L, const VisionHit &hit) {
     set("h", hit.h);
     set("cx", hit.cx);
     set("cy", hit.cy);
-    set("confidence", hit.confidence);
+    set("score", hit.score);
+    if (hit.errors >= 0) {
+        lua_pushinteger(L, hit.errors);
+        lua_setfield(L, -2, "errors");
+    }
+    if (hit.diff >= 0) {
+        lua_pushinteger(L, hit.diff);
+        lua_setfield(L, -2, "diff");
+    }
     if (!hit.text.empty()) {
         lua_pushstring(L, hit.text.c_str());
         lua_setfield(L, -2, "text");
@@ -164,13 +302,16 @@ void reportHits(ScriptRuntime *runtime, const std::vector<VisionRequest> &reques
     for (size_t i = 0; i < hits.size(); i++) {
         const VisionHit &hit = hits[i];
         if (i > 0) out << ',';
-        const std::string &name = requests[i].isText() ? "text:" + requests[i].text : requests[i].imagePath;
+        const VisionRequest &request = requests[i];
+        const std::string name = request.isText() ? "text:" + request.text
+                : request.isColors() ? "colors:" + std::to_string(request.colors.size())
+                : request.imagePath;
         out << "{\"name\":" << jsonString(name)
             << ",\"found\":" << (hit.found ? "true" : "false")
             << ",\"x\":" << hit.x << ",\"y\":" << hit.y
             << ",\"width\":" << hit.w << ",\"height\":" << hit.h
             << ",\"cx\":" << hit.cx << ",\"cy\":" << hit.cy
-            << ",\"confidence\":" << hit.confidence << '}';
+            << ",\"score\":" << hit.score << '}';
     }
     out << ']';
     runtime->pushEvent(EngineEventType::VISION_RESULT, out.str());
@@ -519,6 +660,26 @@ std::vector<OcrLine> readText(lua_State *L, ScriptRuntime *runtime, int roiIndex
     std::vector<OcrLine> lines;
     guarded(L, [&] { lines = runtime->vision().readText(*ocr, hasRoi, roi, detect); });
     return lines;
+}
+
+/** 最新影格在 (x, y) 的顏色，`0xRRGGBB`；座標超出畫面拋錯，沒有影格回傳 nil。 */
+int lua_vision_pixel(lua_State *L) {
+    ScriptRuntime *runtime = self(L);
+    auto x = luaL_checkinteger(L, 1);
+    auto y = luaL_checkinteger(L, 2);
+    int width = 0, height = 0;
+    runtime->vision().logicalSize(width, height);
+    luaL_argcheck(L, x >= 0 && x < width, 1, "x is outside the screen");
+    luaL_argcheck(L, y >= 0 && y < height, 2, "y is outside the screen");
+    requireVision(L, runtime);
+
+    uint32_t rgb = 0;
+    if (!runtime->vision().pixel(static_cast<int>(x), static_cast<int>(y), rgb)) {
+        lua_pushnil(L);
+    } else {
+        lua_pushinteger(L, rgb);
+    }
+    return 1;
 }
 
 int lua_vision_read(lua_State *L) {
@@ -872,6 +1033,7 @@ const luaL_Reg kVision[] = {
         {"find",     lua_vision_find},
         {"find_any", lua_vision_find_any},
         {"find_all", lua_vision_find_all},
+        {"pixel",    lua_vision_pixel},
         {"read",     lua_vision_read},
         {"read_lines", lua_vision_read_lines},
         {"wait",     lua_vision_wait},

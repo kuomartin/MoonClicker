@@ -101,6 +101,8 @@ TextMatch matchText(const std::string &target, const std::string &line, bool exa
 
     TextMatch result;
     result.similarity = std::max(0.0, 1.0 - static_cast<double>(cost[end]) / denominator);
+    result.errors = cost[end];
+    result.targetLength = m;
     if (end > start) {
         result.start = b[start].index;
         result.end = b[end - 1].index + 1;

@@ -33,16 +33,16 @@ class TemplateColorTest {
         val outcome = LuaScriptRunner(service = env.service, displayId = displayId, hasVision = true).use {
             it.run(
                 main = """
-                    local hit = vision.find({ image = "swatch.png", roi = $roi, threshold = 0 })
-                    data.set("confidence", hit and hit.confidence or -1)
+                    local hit = vision.find({ image = { path = "swatch.png", min_score = 0 }, roi = $roi })
+                    data.set("score", hit and hit.score or -1)
                 """.trimIndent(),
                 assets = mapOf("swatch.png" to PuppetSwatch.png()),
             )
         }
 
         assertEquals(EngineRunState.Finished, outcome.runState)
-        val confidence = outcome.data["confidence"] as Double
-        assertTrue("confidence $confidence", confidence >= 0.99)
+        val score = outcome.data["score"] as Double
+        assertTrue("score $score", score >= 0.99)
     }
 
     private companion object {

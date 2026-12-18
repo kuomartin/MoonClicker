@@ -38,7 +38,7 @@ main.lua → LuaBindings.cpp（參數解析、座標攤平）
 第一個管道是關鍵：**新增一個 Lua API 不需要新的測試管線**，讓腳本 `data.set` 出來就好。
 
 涵蓋範圍：`input.*` 全部（含 `input.text` 的字元檢查與 Shift）、`app.launch`、`app.list` 的回傳格式與失敗時報錯、`app.mute` 的參數與必填的 `muted`、`device.*`、`data.set` 的每種型別、`ui.*` 的選擇器與元件動作的目標解析、`screen.*`
-（含旋轉時的長寬互換）、`require`、錯誤與 traceback、停止語意、`vision.*` 請求的參數檢查（含文字請求，`LuaOcrApiTest`）。
+（含旋轉時的長寬互換）、`require`、錯誤與 traceback、停止語意、`vision.*` 請求的參數檢查（含文字請求，`LuaOcrApiTest`；找色請求與 `vision.pixel`，`LuaColorApiTest`）。
 文字比對規則本身（`TextMatch.h`）由 `OcrTextMatchTest` 經 JNI 直接驗，不需要 OCR 套件。
 
 第一次跑就抓到一個 bug：`data.set(key, table)` 會整份腳本一起帶走
@@ -63,6 +63,8 @@ duration 插值。所以 Tier 0 能說「引擎送出了什麼」，不能說「
 | `OcrVisionTest` | 文字請求點到行內的那個字、`read` 讀出 ROI 的數字、`read_lines`、`wait` 等到延後出現的文字、未安裝 OCR 的錯誤；需要 OCR 套件（推送方式見 `OcrTestPack`），沒有就跳過 |
 | `LuaAppApiTest` | `app.list()` 列出 puppet 所在的虛擬顯示，目標是該顯示器或主螢幕時結果相同 |
 | `AppMutingTest` | `app.mute` 對測試 APK 自己：package 層 mode 讀回 deny/ignore、焦點請求被拒，解除後回到原值；重複靜音、未安裝的 package、行程停止與異常結束後的還原 |
+| `VisionColorTest` | `vision.pixel` 讀回 puppet 畫的顏色、`colors` 請求的命中框、`max_diff` 邊界、`roi` 要包住所有點、`find_all` 每組圖樣只回一次、`wait` 等到延後出現的圖樣 |
+| `TemplateColorTest` | 帶 alpha 的彩色模板以 RGBA 比對，其他 vision 測試的模板都是黑白的 |
 | `VisionWaitTest` | `vision.wait`/`wait_any`/`wait_until` 的等待語意與 `step_ms`、`wait_until` 的回傳值、錯誤與禁止巢狀等待、`find_any` 的 index、`find_all` 與 `find` 一致 |
 | `InputTextTest` | `input.text` 打出的字（大小寫、符號、Enter）送到虛擬顯示上有焦點的 puppet |
 | `UiActionTest` | `ui.set_text` 把中文與 emoji 寫進 puppet 的輸入框、`ui.focus` 後以輸入焦點為目標、`ui.submit` 觸發 `onEditorAction`、視窗關閉後的節點回 `false`；API 33 以上 |

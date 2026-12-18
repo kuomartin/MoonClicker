@@ -3,6 +3,7 @@
 
 #include <opencv2/core.hpp>
 #include <array>
+#include <cstdint>
 #include <condition_variable>
 #include <map>
 #include <mutex>
@@ -13,23 +14,40 @@
 class Ocr;
 struct OcrLine;
 
+/** 找色請求的一個點：相對第一個點的位移與 `0xRRGGBB` 顏色。 */
+struct ColorPoint {
+    int dx = 0;
+    int dy = 0;
+    uint32_t rgb = 0;
+};
+
 /**
- * 一個要找的目標：模板圖片（[imagePath]）或文字（[text]），兩者擇一。`roi` 用**邏輯空間**座標
- * （腳本看到的那個），影格本身就是邏輯空間。
+ * 一個要找的目標：模板圖片（[imagePath]）、文字（[text]）或多點顏色（[colors]），三者擇一。`roi` 用
+ * **邏輯空間**座標（腳本看到的那個），影格本身就是邏輯空間。
  */
 struct VisionRequest {
-    std::string imagePath;      // 絕對路徑；文字請求為空
-    std::string text;           // 要找的文字；模板請求為空
+    std::string imagePath;      // 絕對路徑；文字、找色請求為空
+    std::string text;           // 要找的文字；模板、找色請求為空
+    /** 第一個點的位移是 0, 0，搜尋從它開始；模板、文字請求為空。 */
+    std::vector<ColorPoint> colors;
+    // 門檻用各種類自己的單位（ADR-0022），只有該種類會讀。
+    double minScore = 0.8;      // 模板：TM_CCOEFF_NORMED 分數的下限
+    int maxErrors = -1;         // 文字：錯字數的上限；負數表示依目標長度決定（見 defaultMaxErrors）
+    int maxDiff = 16;           // 找色：最差那個點的通道差上限（0–255）
     bool exact = false;         // 文字與整行比對，而不是找子字串（見 TextMatch.h）
-    /** 模板是比對分數的下限，文字是 Levenshtein 相似度的下限。 */
-    double threshold = 0.8;
     double scale = 1.0;         // 比對前把影格與模板一起縮小，純粹是效能旋鈕；只用於模板
     bool gray = false;          // 只用於模板
     bool hasRoi = false;
     cv::Rect roi;               // 邏輯空間
 
     bool isText() const { return !text.empty(); }
+    bool isColors() const { return !colors.empty(); }
 };
+
+/** 文字請求沒指定 `max_errors` 時的容錯：1–3 個字 0、4–7 個字 1、8 個字以上 2（ADR-0022）。 */
+inline int defaultMaxErrors(int targetLength) {
+    return targetLength >= 8 ? 2 : targetLength >= 4 ? 1 : 0;
+}
 
 /** 命中的位置。**全部都是邏輯空間座標**——可以直接餵給 input.tap。 */
 struct VisionHit {
@@ -37,8 +55,15 @@ struct VisionHit {
     double x = 0, y = 0;        // 左上角
     double w = 0, h = 0;
     double cx = 0, cy = 0;      // 中心點
-    /** 模板是比對分數，文字是相似度——都是 `threshold` 比較的那個值。 */
-    double confidence = 0;
+    /**
+     * 0–1、越大越像，只用於排序與顯示，不與門檻比較（ADR-0022）：模板是夾到 0 以上的比對分數，文字是
+     * 1 − 錯字數 / 分母（見 TextMatch），找色是 1 − [diff] / 255。
+     */
+    double score = 0;
+    /** 文字請求的錯字數；其他種類為 -1。 */
+    int errors = -1;
+    /** 找色請求最差那個點的通道差；其他種類為 -1。 */
+    int diff = -1;
     /** 文字請求命中的那一整行的辨識結果。 */
     std::string text;
 };
@@ -86,7 +111,7 @@ public:
     std::vector<VisionHit> match(const std::vector<VisionRequest> &requests, Ocr *ocr = nullptr);
 
     /**
-     * 對最新影格找出 [request] 的所有命中，依 confidence 由高到低，至多 [kMaxHits] 個；第一個與
+     * 對最新影格找出 [request] 的所有命中，依 score 由高到低，至多 [kMaxHits] 個；第一個與
      * [match] 的結果相同。文字請求每一行至多一個；模板請求彼此重疊超過模板一半的只留最像的。
      */
     std::vector<VisionHit> findAll(const VisionRequest &request, Ocr *ocr = nullptr);
@@ -107,6 +132,12 @@ public:
     void unpinFrame();
     bool isFramePinned() const { return framePinned; }
 
+    /**
+     * 最新影格（固定影格時是那一張）在邏輯座標 ([x], [y]) 的顏色寫進 [rgb]（`0xRRGGBB`）。只讀一個像素，
+     * 不複製影格。@return 沒有影格或座標超出影格時 false。
+     */
+    bool pixel(int x, int y, uint32_t &rgb);
+
     /** 喚醒所有等待者並讓後續等待立刻返回（停止腳本時呼叫）。 */
     void shutdown();
 
@@ -123,7 +154,17 @@ private:
     /** 最新影格的複本（固定影格時是那一張）；沒有影格時為空。 */
     cv::Mat snapshot();
 
-    /** 每個 request 的所有命中，各自依 confidence 由高到低，至多 [limit] 個。 */
+    /**
+     * 最新影格中 [area] 的複本（固定影格時直接切那一張，不複製），[area] 會先與影格邊界取交集；
+     * [origin] 收到它在影格中的左上角。沒有影格時為空。
+     */
+    cv::Mat snapshotArea(bool hasArea, const cv::Rect &area, cv::Point &origin);
+
+    /** 找色請求在 [area]（影格座標，左上角為 [origin]）內的所有命中，依 score 由高到低，至多 [limit] 個。 */
+    std::vector<VisionHit> matchColors(const VisionRequest &request, const cv::Mat &area, cv::Point origin,
+                                       size_t limit) const;
+
+    /** 每個 request 的所有命中，各自依 score 由高到低，至多 [limit] 個。 */
     std::vector<std::vector<VisionHit>> matchEach(const std::vector<VisionRequest> &requests, Ocr *ocr,
                                                   size_t limit);
 

@@ -48,7 +48,7 @@ class OcrVisionTest {
             data.set("found", hit ~= nil)
             if hit then
                 data.set("cx", hit.cx); data.set("cy", hit.cy)
-                data.set("line", hit.text); data.set("confidence", hit.confidence)
+                data.set("line", hit.text); data.set("score", hit.score); data.set("errors", hit.errors)
             end
             """.trimIndent(),
             ocr = ocr,
@@ -66,7 +66,8 @@ class OcrVisionTest {
             "START was drawn at $drawn but the hit centre is ($cx, $cy); line read as '${outcome.data["line"]}'",
             cx in (drawn.left - tolerance)..(drawn.right + tolerance) && cy in drawn.top..drawn.bottom,
         )
-        assertEquals(1.0, outcome.data["confidence"] as Double, 0.0)
+        assertEquals(1.0, outcome.data["score"] as Double, 0.0)
+        assertEquals(0L, (outcome.data["errors"] as Number).toLong())
         val line = PuppetRecorder.current.wordRects.values.reduce { a, b -> Rect(a).apply { union(b) } }
         assertTrue(
             "test lost its discrimination: the line centre ${line.centerX()} is within tolerance of START $drawn",
@@ -177,7 +178,7 @@ class OcrVisionTest {
             """
             vision.wait({ text = "START" }, 20000)
             data.set("missing", vision.find({ text = "EXIT" }) == nil)
-            data.set("partial_exact", vision.find({ text = "START", exact = true }) == nil)
+            data.set("partial_exact", vision.find({ text = { "START", exact = true } }) == nil)
             """.trimIndent(),
             ocr = ocr,
         )
