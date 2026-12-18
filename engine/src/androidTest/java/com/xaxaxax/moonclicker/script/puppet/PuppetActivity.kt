@@ -67,6 +67,17 @@ class PuppetActivity : Activity() {
             }
         }
 
+        /** [delayMs] 之後改變要不要畫 [PuppetSwatch]；0 是立刻。 */
+        fun setSwatches(visible: Boolean, delayMs: Long = 0) {
+            val activity = instance ?: return
+            activity.runOnUiThread {
+                activity.markerView.postDelayed({
+                    PuppetControl.swatches = visible
+                    activity.markerView.invalidate()
+                }, delayMs)
+            }
+        }
+
         /** 立刻改變畫的文字；`null` 不畫。 */
         fun setText(text: String?) {
             PuppetControl.text = text
@@ -208,6 +219,16 @@ class PuppetActivity : Activity() {
             if (PuppetControl.markerVisible) canvas.drawBitmap(marker, null, markerAt, null)
             if (PuppetControl.glyphVisible) canvas.drawBitmap(glyph, null, glyphAt, null)
 
+            // 兩組色塊各在一個空的角落，find_all 才有兩個命中可數。
+            val swatchRects = if (PuppetControl.swatches) {
+                listOf(width * 5 / 8 to height / 2, width / 8 to height * 5 / 6).map { (x, y) ->
+                    PuppetSwatch.draw(canvas, x, y)
+                    Rect(x, y, x + PuppetSwatch.SIZE, y + PuppetSwatch.SIZE)
+                }
+            } else {
+                emptyList()
+            }
+
             // 文字放在左上，離標記與 glyph 都遠：OCR 測試框住文字的 roi 不該含到它們。
             val words = mutableMapOf<String, Rect>()
             PuppetControl.text?.let { text ->
@@ -230,7 +251,10 @@ class PuppetActivity : Activity() {
             // 即使這一輪沒畫也照樣發佈：矩形描述的是「會被畫在哪」，awaitReady 靠它判斷
             // 版面完成了沒。
             PuppetRecorder.update {
-                it.copy(contentSize = width to height, markerRect = markerAt, glyphRect = glyphAt, wordRects = words)
+                it.copy(
+                    contentSize = width to height, markerRect = markerAt, glyphRect = glyphAt,
+                    swatchRects = swatchRects, wordRects = words,
+                )
             }
         }
     }

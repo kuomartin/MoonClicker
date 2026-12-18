@@ -22,10 +22,15 @@ internal object PuppetControl {
     @Volatile
     var field: Boolean = false
 
+    /** 畫兩組 [PuppetSwatch]；位置記在 [PuppetState.swatchRects]。 */
+    @Volatile
+    var swatches: Boolean = false
+
     fun reset() {
         markerVisible = true
         glyphVisible = true
         text = null
         field = false
+        swatches = false
     }
 }
