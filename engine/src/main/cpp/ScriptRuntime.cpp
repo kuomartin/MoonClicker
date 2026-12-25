@@ -33,6 +33,8 @@ ScriptRuntime::ScriptRuntime(JNIEnv *env, jobject host) {
     hostMethods.viewTree = env->GetMethodID(hostClass, "viewTree", "()[B");
     hostMethods.uiAction = env->GetMethodID(hostClass, "uiAction", "(Ljava/lang/String;I[B)Z");
     hostMethods.replResult = env->GetMethodID(hostClass, "replResult", "(JI[B)V");
+    hostMethods.displayGeneration = env->GetMethodID(hostClass, "displayGeneration", "()I");
+    hostMethods.frameGeometry = env->GetMethodID(hostClass, "frameGeometry", "()[I");
 
     // 在呼叫端（有 app class loader 的 Java 執行緒）解析；Lua 執行緒是 attach 進來的，FindClass 找不到 app 的類別。
     jclass appTaskClass = env->FindClass("com/xaxaxax/moonclicker/MoonClickerAppTask");
@@ -296,6 +298,44 @@ void ScriptRuntime::awaitFirstFrameIfPending() {
     if (!visionMatcher->waitForFrameAfter(firstFrameAfter, kFirstFrameTimeoutMs) && running.load()) {
         LOGE("no frame within %ld ms on display %d; vision calls will see nothing until one arrives",
              kFirstFrameTimeoutMs, displayId);
+    }
+}
+
+void ScriptRuntime::syncDisplayGeometry(lua_State *L) {
+    if (isPhysical || visionMatcher->isFramePinned()) return;
+    // 先讀世代號再讀幾何：讀幾何期間又有變化的話，世代號已經又變了，下一次呼叫會再同步。
+    jint generation = luaEnv->CallIntMethod(hostObj, hostMethods.displayGeneration);
+    raiseIfThrown(L, "screen");
+    if (generation == appliedGeneration) return;
+    appliedGeneration = generation;
+
+    LocalRef<jintArray> geometry(luaEnv, (jintArray) hostObject(L, "screen", hostMethods.frameGeometry));
+    // 顯示器剛被移除之類讀不到的情況：沿用舊值，讓後續呼叫照原本的路徑失敗或等不到影格。
+    if (geometry.get() == nullptr || luaEnv->GetArrayLength(geometry.get()) < 3) return;
+    jint values[3];
+    luaEnv->GetIntArrayRegion(geometry.get(), 0, 3, values);
+    int width = values[0], height = values[1], rotation = values[2];
+    if (width <= 0 || height <= 0) return;
+    if (width == surfaceWidth && height == surfaceHeight && rotation == visionMatcher->rotation()) return;
+
+    LOGD("display %d changed: %dx%d rotation %d -> %dx%d rotation %d", displayId, surfaceWidth,
+         surfaceHeight, visionMatcher->rotation(), width, height, rotation);
+    bool resized = width != surfaceWidth || height != surfaceHeight;
+    bool hadReader = sink != nullptr;
+    if (resized && hadReader) detachImageReader();
+    surfaceWidth = width;
+    surfaceHeight = height;
+    uint64_t framesBefore = visionMatcher->frameCounter();
+    // 尺寸不變（轉 180°）也丟掉舊影格：distributor 換了轉正變換後會重送一張。
+    visionMatcher->setGeometry(width, height, rotation);
+    if (resized && hadReader && !attachImageReader()) {
+        visionEnabled = false;
+        luaL_error(L, "vision: could not reattach the frame reader to display %d at %dx%d", displayId,
+                   width, height);
+    }
+    if (visionEnabled) {
+        firstFramePending = true;
+        firstFrameAfter = framesBefore;
     }
 }
 

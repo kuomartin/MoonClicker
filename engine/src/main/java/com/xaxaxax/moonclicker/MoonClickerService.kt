@@ -89,7 +89,7 @@ class MoonClickerService @JvmOverloads constructor(
         platformHandles.appOpsManagerHidden,
     )
     private val displayControl = DisplayControl(
-        platformHandles.displayManager, virtualDisplayLifecycle, displayMirroring,
+        platformHandles.displayManager, virtualDisplayLifecycle, displayMirroring, glesDistributor,
     ) { platformHandles.windowManagerService }
     private val taskQuery = TaskQuery()
 

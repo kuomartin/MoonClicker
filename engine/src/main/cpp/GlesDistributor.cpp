@@ -57,8 +57,9 @@ GlesDistributor::GlesDistributor(int width, int height)
 void GlesDistributor::setRotation(int quarterTurns) {
     // 真機驗證過：TEX_COORDS_BY_ROTATION[k] 產生的是逆時針 k*90 的取樣結果，
     // 要抵銷的是順時針 v*90 烤進紋理的旋轉，方向相反，故取 (4-v)%4。
+    // 同一個值會被重複設定（DisplayListener 與 getDisplaySurfaceSize 各設一次），沒變就不重送影格。
     int v = quarterTurns & 3;
-    rotation.store((4 - v) & 3);
+    if (rotation.exchange((4 - v) & 3) == ((4 - v) & 3)) return;
     redrawAll.store(true);
 }
 

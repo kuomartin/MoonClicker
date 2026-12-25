@@ -1,6 +1,7 @@
 package com.xaxaxax.moonclicker.engine
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import com.xaxaxax.moonclicker.IMoonClickerService
 import com.xaxaxax.moonclicker.engine.state.EngineRunState
 import com.xaxaxax.moonclicker.engine.state.EngineEventType
@@ -108,6 +109,7 @@ class ScriptEngine private constructor(val run: ScriptRun) {
         val scriptHost = ScriptHost(
             service = service,
             displayId = run.displayId,
+            displayManager = context.getSystemService(DisplayManager::class.java),
             onNotify = onNotify,
             onOpenUri = onOpenUri,
             onData = { key, value ->
@@ -135,6 +137,7 @@ class ScriptEngine private constructor(val run: ScriptRun) {
                 run.ocr?.threads ?: 0,
             )
             if (started == 0L) {
+                scriptHost.close()
                 return (state.value.runState as? EngineRunState.Error)?.message
                     ?: "Native engine refused to start ${run.scriptDir.name}"
             }

@@ -1,11 +1,15 @@
 package com.xaxaxax.moonclicker.script
 
+import android.hardware.display.DisplayManager
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import androidx.annotation.Keep
 import com.xaxaxax.moonclicker.DisplaySink
 import com.xaxaxax.moonclicker.IMoonClickerService
 import com.xaxaxax.moonclicker.MoonClickerAppTask
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 原生引擎唯一的 upcall 對象：`input.*` / `app.*` / `ui.*` / `device.*` / `data.*` 與 `screen` 的鏡像控制
@@ -24,6 +28,8 @@ import timber.log.Timber
 internal class ScriptHost(
     private val service: IMoonClickerService,
     private val displayId: Int,
+    /** 追蹤目標顯示器的變化（旋轉）；null 時不追蹤，腳本整場沿用啟動時的影格尺寸。 */
+    private val displayManager: DisplayManager?,
     private val onNotify: (title: String, text: String) -> Unit,
     private val onOpenUri: (uri: String) -> Unit,
     private val onData: (key: String, value: Any?) -> Unit,
@@ -37,6 +43,40 @@ internal class ScriptHost(
 
     /** 這支腳本是否持有一份鏡像引用。只歸還自己拿的那一份，別人開的鏡像不碰。 */
     private var heldMirror = false
+
+    /**
+     * 目標顯示器的變化世代號，[DisplayManager.DisplayListener.onDisplayChanged] 一次加一。從 1 開始，
+     * native 端從 0 開始，第一次 vision.* 或讀 `screen` 時一定會同步一次，補上啟動時讀幾何到這裡
+     * 註冊 listener 之間的變化。
+     */
+    private val generation = AtomicInteger(1)
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) = Unit
+        override fun onDisplayRemoved(id: Int) = Unit
+        override fun onDisplayChanged(id: Int) {
+            if (id == displayId) generation.incrementAndGet()
+        }
+    }
+
+    init {
+        displayManager?.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+    }
+
+    /** native 每次 vision.* 呼叫與讀 `screen` 前比對，變了才呼叫 [frameGeometry]。 */
+    @Keep
+    fun displayGeneration(): Int = generation.get()
+
+    /**
+     * `[width, height, rotation]`：服務端 distributor 目前輸出的影格尺寸（ADR-0017）與 VD 的 rotation，
+     * 讀法與 [com.xaxaxax.moonclicker.engine.DisplayLaunchGeometry] 相同。顯示器不存在時尺寸是 0。
+     */
+    @Keep
+    fun frameGeometry(): IntArray {
+        val size = service.getDisplaySurfaceSize(displayId)
+        val rotation = displayManager?.getDisplay(displayId)?.rotation ?: 0
+        return intArrayOf(size.getOrElse(0) { 0 }, size.getOrElse(1) { 0 }, rotation)
+    }
 
     /**
      * @param pointerId -1 代表「隨便給一個」，由服務端配一個內部 id。
@@ -164,6 +204,7 @@ internal class ScriptHost(
      * 這時已經沒有 Lua 堆疊可以拋錯，每一項各自吞掉失敗，不擋住後面的清理。
      */
     override fun close() {
+        displayManager?.unregisterDisplayListener(displayListener)
         lastPoint.keys.toList().forEach { pointerId ->
             runCatching { pointerUp(pointerId) }.onFailure { Timber.e(it, "pointerUp($pointerId) failed") }
         }

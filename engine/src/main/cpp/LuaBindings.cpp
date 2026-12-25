@@ -324,6 +324,7 @@ void requireVision(lua_State *L, ScriptRuntime *runtime) {
     if (!runtime->hasVision()) {
         luaL_error(L, "vision is unavailable: run the script on a virtual display or call screen.start_mirror() on physical display");
     }
+    runtime->syncDisplayGeometry(L);
     runtime->awaitFirstFrameIfPending();
 }
 
@@ -389,6 +390,8 @@ bool pollFrames(lua_State *L, ScriptRuntime *runtime, long timeoutMs, long stepM
 
     while (true) {
         if (!runtime->isRunning()) raiseStopped(L);
+        // 等待中途 VD 旋轉：換成新尺寸的 reader，下面的 frameCounter 就從新 reader 的影格算起。
+        runtime->syncDisplayGeometry(L);
 
         long attemptStart = nowMs();
         uint64_t seen = runtime->vision().frameCounter();
@@ -531,13 +534,13 @@ int lua_screen_stop_mirror(lua_State *L) {
 }
 
 /**
- * `screen` 走 __index 而不是固定值：`has_vision`/`is_mirror_active` 確實是即時算的。
- * `width`/`height`/`rotation` 這三個其實整場執行都固定（見 VisionMatcher 的建構子），
- * 用同一條路徑只是因為都是唯讀屬性，不是因為它們會變。
+ * `screen` 走 __index 而不是固定值：每個欄位都是即時的。`width`/`height`/`rotation` 在 VD 旋轉後的
+ * 下一次讀取就是新的值（見 ScriptRuntime::syncDisplayGeometry）。
  */
 int lua_screen_index(lua_State *L) {
     ScriptRuntime *runtime = self(L);
     const char *key = luaL_checkstring(L, 2);
+    runtime->syncDisplayGeometry(L);
 
     int width = 0, height = 0;
     runtime->vision().logicalSize(width, height);
@@ -667,6 +670,7 @@ int lua_vision_pixel(lua_State *L) {
     ScriptRuntime *runtime = self(L);
     auto x = luaL_checkinteger(L, 1);
     auto y = luaL_checkinteger(L, 2);
+    runtime->syncDisplayGeometry(L);
     int width = 0, height = 0;
     runtime->vision().logicalSize(width, height);
     luaL_argcheck(L, x >= 0 && x < width, 1, "x is outside the screen");

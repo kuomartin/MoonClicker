@@ -26,6 +26,14 @@ void VisionMatcher::logicalSize(int &width, int &height) const {
     height = frameHeight;
 }
 
+void VisionMatcher::setGeometry(int width, int height, int rotation) {
+    frameWidth = width;
+    frameHeight = height;
+    displayRotation = rotation & 3;
+    std::lock_guard<std::mutex> lock(frameMutex);
+    latestFrame.release();
+}
+
 void VisionMatcher::onFrame(const cv::Mat &frame) {
     {
         std::lock_guard<std::mutex> lock(frameMutex);

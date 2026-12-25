@@ -79,17 +79,23 @@ struct VisionHit {
 class VisionMatcher {
 public:
     /**
-     * @param rotation 啟動當下的 VD rotation（Surface.ROTATION_*，純粹是給 Lua `screen.rotation`
-     *   讀的中繼資料）。frameWidth/frameHeight 是 distributor 轉正後的影格尺寸，兩者在整場執行
-     *   期間都固定不變——AImageReader 不會在 VD 中途旋轉時重開，見 ADR-0017 的 Consequences。
+     * @param rotation VD 的 rotation（Surface.ROTATION_*，純粹是給 Lua `screen.rotation` 讀的中繼資料）。
+     *   frameWidth/frameHeight 是 distributor 轉正後的影格尺寸。VD 旋轉後由 [setGeometry] 更新。
      */
     VisionMatcher(int frameWidth, int frameHeight, int rotation, std::string scriptDir);
     ~VisionMatcher();
 
     int rotation() const { return displayRotation; }
 
-    /** 目標顯示器的邏輯尺寸——就是建立時固定的 frameWidth/frameHeight，不再隨旋轉互換。 */
+    /** 目標顯示器目前的邏輯尺寸，也就是影格尺寸。 */
     void logicalSize(int &width, int &height) const;
+
+    /**
+     * VD 旋轉後換成新的影格尺寸與 rotation，並丟掉目前的影格：它是轉向前的畫面，尺寸不同時還被
+     * 拉伸過，不能再拿來比對。影格序號不歸零，[waitForFrameAfter] 的呼叫端照舊等「之後的影格」。
+     * 只在腳本執行緒呼叫，而且不能在 [pinFrame] 期間呼叫。
+     */
+    void setGeometry(int width, int height, int rotation);
 
     /** 影格送達（由 AImageReader 的執行緒呼叫）。只複製並喚醒等待者，不做比對。 */
     void onFrame(const cv::Mat &frame);
@@ -178,9 +184,10 @@ private:
     /** 取得（必要時載入並快取）已套用 gray/scale 前處理的模板。失敗回傳空 Mat。 */
     cv::Mat templateFor(const VisionRequest &request);
 
-    const int frameWidth;
-    const int frameHeight;
-    const int displayRotation;
+    // 只在腳本執行緒讀寫。
+    int frameWidth;
+    int frameHeight;
+    int displayRotation;
     const std::string scriptDir;
 
     mutable std::mutex frameMutex;

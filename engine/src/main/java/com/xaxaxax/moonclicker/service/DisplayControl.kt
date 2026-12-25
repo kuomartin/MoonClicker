@@ -20,6 +20,7 @@ internal class DisplayControl(
     private val displayManager: DisplayManager,
     private val virtualDisplayLifecycle: VirtualDisplayLifecycle,
     private val displayMirroring: DisplayMirroring,
+    private val glesDistributor: GlesDistributor,
     private val windowManager: () -> IWindowManager,
 ) {
     fun getDisplaySize(displayId: Int): IntArray {
@@ -37,13 +38,15 @@ internal class DisplayControl(
      *   [DisplayMirroring] 建鏡像 distributor 時用的尺寸。
      * - 不存在：[0, 0]，讓呼叫端當場失敗。
      *
-     * 會隨旋轉改變；consumer 只在啟動、連線當下讀一次，見 ADR-0017 的 Consequences。
+     * 會隨旋轉改變；consumer 在 VD 變化後重新讀取並重建自己的 surface，見 ADR-0017 的 Consequences。
+     * 讀取時順便以同一個 rotation 同步 distributor 的轉正變換（[GlesDistributor.syncRotation]）。
      * 不隨旋轉改變的建立尺寸在 [MoonClickerDisplayInfo.surfaceWidth]。
      */
     fun getDisplaySurfaceSize(displayId: Int): IntArray {
         val actualId = displayMirroring.resolveDistributorId(displayId)
         virtualDisplayLifecycle.surfaceSize(actualId)?.let { (surfaceWidth, surfaceHeight) ->
             val rotation = displayManager.getDisplay(actualId)?.rotation ?: 0
+            glesDistributor.syncRotation(actualId, rotation)
             return if (rotation and 1 != 0) {
                 intArrayOf(surfaceHeight, surfaceWidth)
             } else {

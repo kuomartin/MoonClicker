@@ -60,6 +60,18 @@ internal class GlesDistributor(
 
     fun ptrFor(displayId: Int): Long? = distributorStore[displayId]
 
+    /**
+     * 以呼叫端讀到的 [rotation] 更新 [displayId] 的轉正變換，只對 [register] 登記的 distributor 有效。
+     * [DisplayControl.getDisplaySurfaceSize] 回報尺寸時呼叫：consumer 收到 `onDisplayChanged` 的時間
+     * 可能早於這個進程的 listener，那時以新尺寸接上的 sink 會收到用舊變換畫的影格。讀尺寸與套用變換
+     * 用同一個 rotation，consumer 拿到尺寸時變換就已經對了。
+     */
+    fun syncRotation(displayId: Int, rotation: Int) {
+        if (displayId !in rotationListeners) return
+        val ptr = ptrFor(displayId) ?: return
+        setRotation(ptr, rotation)
+    }
+
     fun attachSurface(displayId: Int, surface: Surface): Int {
         val ptr = ptrFor(displayId) ?: return -1
         return addSurface(ptr, surface)

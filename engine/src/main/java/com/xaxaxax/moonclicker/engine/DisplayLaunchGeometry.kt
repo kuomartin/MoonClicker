@@ -17,7 +17,8 @@ internal data class DisplayLaunchGeometry(
         /**
          * AImageReader 開成 distributor 目前輸出的影格尺寸（ADR-0017：轉正後的自然尺寸，
          * 已經隨 v 互換長寬）——問服務要這個值，不自己從（邏輯尺寸, rotation）回推。
-         * 緩衝區一開就是整場執行，中途 VD 再旋轉不會跟著變，見 ADR-0017 的 Consequences。
+         * 這是啟動當下的值；中途 VD 再旋轉時由 native 經 [com.xaxaxax.moonclicker.script.ScriptHost.frameGeometry]
+         * 重新讀取並重開緩衝區，見 ADR-0017 的 Consequences。
          *
          * @return 讀不到影格尺寸時為 null。[0, 0] 也代表「這個 id 不是服務建的顯示器」，與其用推出來的
          *   幾何硬跑，不如當場停下來講清楚。

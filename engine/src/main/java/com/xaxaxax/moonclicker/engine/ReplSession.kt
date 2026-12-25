@@ -1,6 +1,7 @@
 package com.xaxaxax.moonclicker.engine
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import com.xaxaxax.moonclicker.IMoonClickerService
 import com.xaxaxax.moonclicker.lua.LuaNative
 import com.xaxaxax.moonclicker.ocr.OcrRuntime
@@ -132,6 +133,7 @@ class ReplSession private constructor(val target: ReplTarget) {
         val replHost = ScriptHost(
             service = service,
             displayId = target.displayId,
+            displayManager = context.getSystemService(DisplayManager::class.java),
             onNotify = onNotify,
             onOpenUri = onOpenUri,
             onData = { key, value ->
@@ -156,7 +158,10 @@ class ReplSession private constructor(val target: ReplTarget) {
                 target.ocr?.packDir?.absolutePath.orEmpty(),
                 target.ocr?.threads ?: 0,
             )
-            if (started == 0L) return "Native engine refused to start the REPL"
+            if (started == 0L) {
+                replHost.close()
+                return "Native engine refused to start the REPL"
+            }
             handle = started
             host = replHost
         }
