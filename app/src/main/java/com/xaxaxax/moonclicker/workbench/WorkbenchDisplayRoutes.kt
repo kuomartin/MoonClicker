@@ -1,6 +1,8 @@
 package com.xaxaxax.moonclicker.workbench
 
+import android.hardware.display.DisplayManager
 import com.xaxaxax.moonclicker.engine.streaming.H264EncoderSink
+import com.xaxaxax.moonclicker.engine.streaming.displayFrameSizes
 import com.xaxaxax.moonclicker.shizuku.ShizukuManager
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -14,13 +16,18 @@ import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 
 /** Display 清單、鏡像切換、即時鏡像串流，委派給 [DisplaySource] 與 [ShizukuManager]。 */
-fun Route.displayRoutes(displaySource: DisplaySource, shizukuManager: ShizukuManager?) {
+fun Route.displayRoutes(
+    displaySource: DisplaySource,
+    shizukuManager: ShizukuManager?,
+    displayManager: DisplayManager?,
+) {
     get("/displays") {
         val displays = displaySource.getDisplays()
         if (displays == null) {
@@ -88,7 +95,10 @@ fun Route.displayRoutes(displaySource: DisplaySource, shizukuManager: ShizukuMan
                 return@webSocket
             }
 
-            val sink = H264EncoderSink(service, displayId, size[0], size[1])
+            // VD 旋轉時在同一條連線上以新尺寸重建 encoder，解碼端從新的 SPS 讀到新解析度。
+            val frameSizes = displayManager?.let { displayFrameSizes(it, service, displayId) }
+                ?: flowOf(size[0] to size[1])
+            val sink = H264EncoderSink(service, displayId, frameSizes)
             try {
                 sink.h264Flow.collect { nalu ->
                     send(Frame.Binary(true, nalu))

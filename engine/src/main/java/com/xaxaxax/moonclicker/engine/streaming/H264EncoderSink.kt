@@ -6,28 +6,38 @@ import android.media.MediaFormat
 import android.os.Build
 import com.xaxaxax.moonclicker.DisplaySink
 import com.xaxaxax.moonclicker.IMoonClickerService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.yield
 import timber.log.Timber
 
 /**
  * H264EncoderSink acts as a deep module that manages the lifecycle of a Java MediaCodec and
  * bridges it with the MoonClickerService's GlesDistributor via zero-copy Surface passing.
  * It provides a Kotlin Flow of H.264 NALUs (ByteArrays) suitable for streaming over network.
+ *
+ * [frameSizes] 每發一個新尺寸（VD 旋轉，見 [displayFrameSizes]），就在同一條串流上以新尺寸重建
+ * encoder 與 sink：distributor 把畫面縮放到 sink 的尺寸，沿用舊的 encoder 會把畫面拉伸。新 encoder
+ * 的第一個輸出是新的 SPS/PPS 加關鍵影格，解析度由解碼端從 SPS 讀，不另外宣告。
  */
 class H264EncoderSink(
     private val service: IMoonClickerService,
     private val displayId: Int,
-    private val width: Int,
-    private val height: Int,
+    private val frameSizes: Flow<Pair<Int, Int>>,
     private val bitrate: Int = 2_000_000,
     private val frameRate: Int = 30
 ) {
-    val h264Flow: Flow<ByteArray> = callbackFlow {
+    val h264Flow: Flow<ByteArray> = channelFlow {
+        frameSizes.collectLatest { (width, height) -> encode(width, height) }
+    }.flowOn(Dispatchers.IO)
+
+    /** 以 [width]x[height] 開一個 encoder，輸出送進 channel，直到被取消（下一個尺寸或串流結束）。 */
+    private suspend fun ProducerScope<ByteArray>.encode(width: Int, height: Int) {
         var codec: MediaCodec? = null
         var sink: DisplaySink? = null
 
@@ -70,8 +80,8 @@ class H264EncoderSink(
             val attached = DisplaySink(displayId, inputSurface).also { sink = it }.attach(service)
             if (!attached) {
                 Timber.e("H264EncoderSink: failed to add surface to display $displayId")
-                close(RuntimeException("Failed to add surface"))
-                return@callbackFlow
+                // 讓 collector 收到失敗而結束，串流端才不會只看到連線卻沒有畫面。
+                throw IllegalStateException("Failed to add surface")
             }
             
             // Release the surface locally since the native side has a global ref
@@ -80,7 +90,10 @@ class H264EncoderSink(
             val bufferInfo = MediaCodec.BufferInfo()
             val prepender = ParameterSetPrepender()
             // dequeueOutputBuffer is blocking, runs on IO dispatcher
-            while (isActive) {
+            while (true) {
+                // collectLatest 以 UNDISPATCHED 啟動這個區塊，迴圈不讓出執行緒的話，收下一個尺寸的上游
+                // 就一直排不到，旋轉後也不會重建。yield 同時是取消點。
+                yield()
                 val outputBufferId = codec.dequeueOutputBuffer(bufferInfo, 10000L)
                 if (outputBufferId >= 0) {
                     val outputBuffer = codec.getOutputBuffer(outputBufferId)
@@ -112,10 +125,11 @@ class H264EncoderSink(
                     }
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e, "H264EncoderSink error")
-            // 讓 collector 收到失敗而結束；否則下面的 awaitClose 會永遠等下去，串流端只看到連線卻沒有畫面。
-            close(e)
+            throw e
         } finally {
             sink?.close()
             try {
@@ -125,8 +139,7 @@ class H264EncoderSink(
                 Timber.e(e, "Failed to release codec")
             }
         }
-        awaitClose { }
-    }.flowOn(Dispatchers.IO)
+    }
 
     private companion object {
         const val REPEAT_PREVIOUS_FRAME_AFTER_US = 100_000L

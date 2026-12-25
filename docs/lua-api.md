@@ -66,13 +66,15 @@ end
 
 | 欄位 / 函式 | 型別 / 回傳 | 說明 |
 |---|---|---|
-| `screen.width` | `integer` | 目標顯示器的邏輯寬度。腳本啟動當下的快照，整場執行固定不變 |
-| `screen.height` | `integer` | 目標顯示器的邏輯高度。腳本啟動當下的快照，整場執行固定不變 |
-| `screen.rotation` | `integer` | 旋轉角度（`0`: 0°, `1`: 90°, `2`: 180°, `3`: 270°）。腳本啟動當下的快照，整場執行固定不變 |
+| `screen.width` | `integer` | 目標顯示器目前的邏輯寬度。即時值：虛擬顯示被 App 轉向後，下一次讀取就是新的寬度 |
+| `screen.height` | `integer` | 目標顯示器目前的邏輯高度。即時值，同 `screen.width` |
+| `screen.rotation` | `integer` | 目前的旋轉角度（`0`: 0°, `1`: 90°, `2`: 180°, `3`: 270°）。即時值，同 `screen.width` |
 | `screen.has_vision` | `boolean` | 是否具備畫面辨識來源（虛擬顯示一律為 `true`；實體螢幕需啟動鏡像）。即時值 |
 | `screen.is_mirror_active` | `boolean` | 鏡像管線是否運作中。即時值 |
 | `screen.start_mirror()` | `boolean` | （實體螢幕專用）啟動鏡像管線以啟用 `vision.*` 與 `input.*`。成功或已開啟回傳 `true`；取不到鏡像時拋錯 |
 | `screen.stop_mirror()` | `boolean` | （實體螢幕專用）歸還本腳本 `start_mirror()` 取得的鏡像；沒有取得過時回傳 `false`。腳本結束時會自動歸還 |
+
+虛擬顯示上的 App 可以在腳本執行中改變方向（例如廣告 SDK 把橫式遊戲轉成直式）。轉向後 `screen.width`、`screen.height` 會互換，`vision.*` 改看新方向的畫面，座標也換成新方向的座標。轉向前算好的座標與 `roi` 不再適用，存在變數裡的 `screen.width` 也不會自己更新，需要時再讀一次。轉向後第一次呼叫 `vision.*` 會等新方向的第一張影格；`vision.wait` 等到一半轉向時照樣繼續等。實體螢幕不追蹤方向。
 
 ---
 

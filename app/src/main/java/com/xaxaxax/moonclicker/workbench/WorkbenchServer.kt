@@ -1,5 +1,7 @@
 package com.xaxaxax.moonclicker.workbench
 
+import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Build
 import com.xaxaxax.moonclicker.BuildConfig
 import com.xaxaxax.moonclicker.IMoonClickerService
@@ -17,6 +19,7 @@ import com.xaxaxax.moonclicker.shizuku.ShizukuManager
 import com.xaxaxax.moonclicker.shizuku.displayInfoList
 import com.xaxaxax.moonclicker.shizuku.toggleDisplayMirror
 import com.xaxaxax.moonclicker.ui.displaydetail.DisplayThumbnailCache
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
@@ -138,6 +141,7 @@ interface DisplaySource {
 
 @Singleton
 class WorkbenchServer @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val scriptStore: ScriptStore,
     private val scriptSession: ScriptSession,
     private val shizukuManager: ShizukuManager,
@@ -268,6 +272,7 @@ class WorkbenchServer @Inject constructor(
                             WorkbenchDeviceInfo(authStore.instanceId, Build.MODEL, WORKBENCH_PROTOCOL_VERSION)
                         },
                         appVersion = BuildConfig.VERSION_NAME,
+                        displayManager = context.getSystemService(DisplayManager::class.java),
                     )
                 },
             ).start(wait = false)
@@ -416,6 +421,8 @@ fun Application.workbenchModule(
         WorkbenchDeviceInfo("test-device", "Test Device", WORKBENCH_PROTOCOL_VERSION)
     },
     appVersion: String = "test",
+    /** `/mirror/h264` 追蹤 VD 旋轉用；null 時串流整條連線沿用連線當下的尺寸。 */
+    displayManager: DisplayManager? = null,
 ) {
     install(WebSockets)
     // 誰透過 HTTP 單檔案 API 寫入，都要推給每個開著的 WebSocket——一個 VS Code client
@@ -553,7 +560,7 @@ fun Application.workbenchModule(
             }
         }
 
-        displayRoutes(displaySource, shizukuManager)
+        displayRoutes(displaySource, shizukuManager, displayManager)
         scriptRoutes(scriptsRoot, scriptRunner, fileChanges)
         visionRoutes(scriptsRoot, scriptRunner, fileChanges, ocrAvailable)
         if (repl != null) replRoutes(repl)

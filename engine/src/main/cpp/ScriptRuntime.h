@@ -47,6 +47,8 @@ struct HostMethods {
     jmethodID viewTree = nullptr;       // ()[B   UTF-8 JSON
     jmethodID uiAction = nullptr;       // (Ljava/lang/String;I[B)Z   ref, action, UTF-8 text
     jmethodID replResult = nullptr;     // (JI[B)V   id, status, UTF-8 output
+    jmethodID displayGeneration = nullptr; // ()I
+    jmethodID frameGeometry = nullptr;     // ()[I   width, height, rotation
 };
 
 /** 必須與 com.xaxaxax.moonclicker.engine.ReplStatus 的 code 一致。 */
@@ -111,7 +113,7 @@ public:
     /**
      * @param displayId     目標顯示器。
      * @param withVision    是否掛 ImageReader 取影格。實體螢幕拿不到影格，必須傳 false。
-     * @param surfaceWidth  顯示器**建立時**的尺寸（surface 空間），不是旋轉後的邏輯尺寸。
+     * @param surfaceWidth  啟動當下的影格尺寸（distributor 轉正後），VD 旋轉後由 [syncDisplayGeometry] 更新。
      * @param initialRotation 啟動當下的 rotation，在腳本執行緒起跑前就設好。
      * @param scriptDir     腳本資料夾，必須以 '/' 結尾，內含 main.lua。
      * @param ocrPackDir    OCR 套件目錄；空字串表示未安裝或不支援，腳本用到 OCR 時報錯。
@@ -190,6 +192,17 @@ public:
      */
     void awaitFirstFrameIfPending();
 
+    /**
+     * VD 在上次同步之後有變化（ScriptHost 的世代號變了）時，向服務重新要影格尺寸與 rotation。尺寸
+     * 變了就以新尺寸重建 reader 與 sink：distributor 把畫面縮放到 sink 的尺寸，沿用舊的 reader
+     * 會拿到拉伸過的影格。重建後下一次 vision.* 呼叫等新 reader 的第一張影格。
+     *
+     * 每次 vision.* 呼叫、讀 `screen`、wait 系列的每一輪都會呼叫；世代號沒變時只是一次 JNI 呼叫。
+     * 影格固定期間（wait_until 的 fn 裡）不做事，fn 看的必須是同一張畫面。實體螢幕不追蹤。
+     * 重建失敗時拋 Lua error。
+     */
+    void syncDisplayGeometry(lua_State *L);
+
     /** 可被 [stop] 打斷的 sleep。回傳 false 表示被叫停，binding 應盡快收手。 */
     bool interruptibleSleep(long ms);
 
@@ -220,6 +233,11 @@ private:
     /** 下一次 vision.* 呼叫前要等 [firstFrameAfter] 之後的影格。只在腳本執行緒上讀寫。 */
     bool firstFramePending = false;
     uint64_t firstFrameAfter = 0;
+    /**
+     * 上次 [syncDisplayGeometry] 看到的世代號。ScriptHost 的世代號從 1 開始，所以第一次呼叫一定會
+     * 同步一次，補上啟動時讀幾何到 listener 註冊之間的變化。只在腳本執行緒上讀寫。
+     */
+    jint appliedGeneration = 0;
 
     /** 每 1000 個指令檢查一次是否被叫停；被叫停就把腳本中斷掉。 */
     static void stopHook(lua_State *L, lua_Debug *ar);
