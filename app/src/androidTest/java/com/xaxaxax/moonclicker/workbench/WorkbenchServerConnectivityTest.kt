@@ -43,6 +43,7 @@ class WorkbenchServerConnectivityTest {
     private val scriptStore = ScriptStore(context)
     private val notifier = ScriptStatusNotifier(context)
     private val server = WorkbenchServer(
+        context = context,
         scriptStore = scriptStore,
         scriptSession = ScriptSession(
             context = context,
